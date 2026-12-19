@@ -47,11 +47,6 @@ class _HistoryViewState extends State<HistoryView>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
 
-  // Calendar state
-  int _currentMonth = DateTime.now().month;
-  int _currentYear = DateTime.now().year;
-  final int _today = DateTime.now().day;
-
   @override
   void initState() {
     super.initState();
@@ -68,6 +63,7 @@ class _HistoryViewState extends State<HistoryView>
   List<_Achievement> _buildAchievements(HabitProvider provider) {
     final streak = provider.currentStreak;
     final finished = provider.totalHabitsFinished;
+    final morningFinished = provider.completedMorningHabitsCount;
     final habitsCount = provider.habits.length;
 
     return [
@@ -85,9 +81,9 @@ class _HistoryViewState extends State<HistoryView>
         description: 'Complete 5 morning habits',
         emoji: '🌅',
         level: 1,
-        claimed: false,
-        progress: (finished / 5).clamp(0.0, 1.0),
-        progressLabel: '$finished / 5',
+        claimed: morningFinished >= 5,
+        progress: (morningFinished / 5).clamp(0.0, 1.0),
+        progressLabel: '$morningFinished / 5',
       ),
       _Achievement(
         title: 'Scholar',
@@ -103,7 +99,7 @@ class _HistoryViewState extends State<HistoryView>
         description: 'Unlock 50 habits',
         emoji: '🏆',
         level: 5,
-        claimed: false,
+        claimed: habitsCount >= 50,
         progress: (habitsCount / 50).clamp(0.0, 1.0),
         progressLabel: '$habitsCount / 50',
       ),
@@ -133,28 +129,7 @@ class _HistoryViewState extends State<HistoryView>
           child: TabBarView(
             controller: _tabController,
             children: [
-              _CalendarTab(
-                provider: provider,
-                currentMonth: _currentMonth,
-                currentYear: _currentYear,
-                today: _today,
-                onPrevMonth: () => setState(() {
-                  if (_currentMonth > 1) {
-                    _currentMonth--;
-                  } else {
-                    _currentMonth = 12;
-                    _currentYear--;
-                  }
-                }),
-                onNextMonth: () => setState(() {
-                  if (_currentMonth < 12) {
-                    _currentMonth++;
-                  } else {
-                    _currentMonth = 1;
-                    _currentYear++;
-                  }
-                }),
-              ),
+              _CalendarTab(provider: provider),
               _AllHabitsTab(provider: provider),
               _AchievementsTab(achievements: _buildAchievements(provider)),
             ],
@@ -197,20 +172,8 @@ class _HistoryViewState extends State<HistoryView>
 
 class _CalendarTab extends StatefulWidget {
   final HabitProvider provider;
-  final int currentMonth;
-  final int currentYear;
-  final int today;
-  final VoidCallback onPrevMonth;
-  final VoidCallback onNextMonth;
 
-  const _CalendarTab({
-    required this.provider,
-    required this.currentMonth,
-    required this.currentYear,
-    required this.today,
-    required this.onPrevMonth,
-    required this.onNextMonth,
-  });
+  const _CalendarTab({required this.provider});
 
   @override
   State<_CalendarTab> createState() => _CalendarTabState();
@@ -380,14 +343,14 @@ class _AllHabitsTab extends StatelessWidget {
       );
     }
 
-    // Group habits into categories (simple round-robin demo)
-    final grouped = <String, List<Habit>>{};
-    for (final cat in _categories) {
-      grouped[cat] = [];
-    }
-    for (int i = 0; i < habits.length; i++) {
-      final cat = _categories[i % _categories.length];
-      grouped[cat]!.add(habits[i]);
+    // Group habits by their actual timeOfDay category
+    final grouped = <String, List<Habit>>{
+      for (final cat in _categories) cat: [],
+    };
+    for (final habit in habits) {
+      final raw = habit.timeOfDay.toUpperCase();
+      final cat = _categories.contains(raw) ? raw : 'ANYTIME';
+      grouped[cat]!.add(habit);
     }
 
     return Stack(

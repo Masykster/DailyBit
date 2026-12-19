@@ -2,10 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:provider/provider.dart';
-import '../services/auth_service.dart';
 import 'onboarding_screen.dart';
-import 'sign_in_screen.dart';
 import 'home_page.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -23,7 +20,6 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _navigate() async {
-    // Wait 2s for splash animation
     await Future<void>.delayed(const Duration(seconds: 2));
     if (!mounted) return;
 
@@ -32,17 +28,9 @@ class _SplashScreenState extends State<SplashScreen> {
 
     if (!mounted) return;
 
-    final authService = context.read<AuthService>();
-    final isLoggedIn = authService.isAuthenticated;
-
-    Widget destination;
-    if (!hasSeenOnboarding) {
-      destination = const OnboardingScreen();
-    } else if (isLoggedIn) {
-      destination = const HomePage();
-    } else {
-      destination = const SignInScreen();
-    }
+    final Widget destination = hasSeenOnboarding
+        ? const HomePage()
+        : const OnboardingScreen();
 
     await Navigator.pushReplacement(
       context,
@@ -76,7 +64,6 @@ class _SplashScreenState extends State<SplashScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            // ─── Logo ───
             Container(
               width: 120,
               height: 120,
@@ -104,8 +91,6 @@ class _SplashScreenState extends State<SplashScreen> {
                 )
                 .fade(duration: 400.ms),
             const SizedBox(height: 24),
-
-            // ─── App Name ───
             Text(
               'Dailybit',
               style: GoogleFonts.fredoka(
@@ -119,8 +104,6 @@ class _SplashScreenState extends State<SplashScreen> {
                 .fade(duration: 500.ms)
                 .slideY(begin: 0.3, curve: Curves.easeOutQuad),
             const SizedBox(height: 8),
-
-            // ─── Tagline ───
             Text(
               'Sedikit setiap hari, besar hasilnya',
               style: GoogleFonts.nunito(
@@ -133,8 +116,6 @@ class _SplashScreenState extends State<SplashScreen> {
                 .fade(duration: 500.ms)
                 .slideY(begin: 0.3, curve: Curves.easeOutQuad),
             const SizedBox(height: 48),
-
-            // ─── Loading indicator ───
             SizedBox(
               width: 24,
               height: 24,

@@ -1,30 +1,56 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:dailybit/providers/diary_provider.dart';
+import 'package:dailybit/providers/habit_provider.dart';
+import 'package:dailybit/screens/views/me_view.dart';
+import 'package:dailybit/services/backup_service.dart';
+import 'package:dailybit/services/profile_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:dailybit/main.dart';
+import 'fakes/in_memory_repositories.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const DailybitApp());
+  setUpAll(() {
+    GoogleFonts.config.allowRuntimeFetching = false;
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  testWidgets('MeView renders offline profile with Guest default and JSON backup option', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final db = InMemoryDatabase();
+    final profileStore = ProfileStore();
+    await profileStore.init('');
+    final backupService = BackupService(
+      habitRepository: db,
+      diaryRepository: db,
+      dataStore: db,
+      profileStore: profileStore,
+    );
+    final habitProvider = HabitProvider(repository: db, autoInit: false);
+    final diaryProvider = DiaryProvider(repository: db, autoInit: false);
+    await habitProvider.init();
+    await diaryProvider.init();
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<ProfileStore>.value(value: profileStore),
+          Provider<BackupService>.value(value: backupService),
+          ChangeNotifierProvider<HabitProvider>.value(value: habitProvider),
+          ChangeNotifierProvider<DiaryProvider>.value(value: diaryProvider),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: MeView()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('Guest'), findsOneWidget);
+    expect(find.text('Backup & Restore (JSON)'), findsOneWidget);
+    expect(find.text('LOGIN'), findsNothing);
+    expect(find.text('LOGOUT'), findsNothing);
+    expect(find.text('Sync to Cloud Store'), findsNothing);
   });
 }

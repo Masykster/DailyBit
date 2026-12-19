@@ -146,19 +146,30 @@ class _TrailingGoalControls extends StatefulWidget {
 }
 
 class _TrailingGoalControlsState extends State<_TrailingGoalControls> {
-  void _showTimerPopup(BuildContext context, Habit habit, HabitProvider provider, int progressSeconds) {
-    showDialog<void>(
+  Future<void> _showTimerPopup(
+    BuildContext context,
+    Habit habit,
+    HabitProvider provider,
+    int progressSeconds,
+  ) async {
+    final totalSeconds = habit.goalValue * 60;
+    var latestElapsed = progressSeconds.clamp(0, totalSeconds);
+
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => Dialog(
+      builder: (_) => Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.symmetric(horizontal: 24),
         child: _TimerPopupCard(
           habit: habit,
-          provider: provider,
-          initialSecondsElapsed: progressSeconds,
+          initialSecondsElapsed: latestElapsed,
+          onElapsedChanged: (elapsed) => latestElapsed = elapsed,
         ),
       ),
     );
+
+    final isComplete = latestElapsed >= totalSeconds;
+    await provider.updateHabitProgress(habit.id, latestElapsed, isComplete);
   }
 
   @override
@@ -278,13 +289,13 @@ class _TrailingGoalControlsState extends State<_TrailingGoalControls> {
 
 class _TimerPopupCard extends StatefulWidget {
   final Habit habit;
-  final HabitProvider provider;
   final int initialSecondsElapsed;
+  final ValueChanged<int> onElapsedChanged;
 
   const _TimerPopupCard({
     required this.habit,
-    required this.provider,
     required this.initialSecondsElapsed,
+    required this.onElapsedChanged,
   });
 
   @override
@@ -294,21 +305,12 @@ class _TimerPopupCard extends StatefulWidget {
 class _TimerPopupCardState extends State<_TimerPopupCard> {
   final CountDownController _controller = CountDownController();
   bool _isPaused = false;
-  late int _remainingSeconds;
+  late final int _totalSeconds;
 
   @override
   void initState() {
     super.initState();
-    _remainingSeconds = (widget.habit.goalValue * 60) - widget.initialSecondsElapsed;
-    if (_remainingSeconds < 0) _remainingSeconds = 0;
-  }
-
-  @override
-  void dispose() {
-    final int elapsed = (widget.habit.goalValue * 60) - _remainingSeconds;
-    final bool isComplete = elapsed >= (widget.habit.goalValue * 60);
-    widget.provider.updateHabitProgress(widget.habit.id, elapsed, isComplete);
-    super.dispose();
+    _totalSeconds = widget.habit.goalValue * 60;
   }
 
   void _toggleTimer() {
@@ -359,15 +361,27 @@ class _TimerPopupCardState extends State<_TimerPopupCard> {
             autoStart: true,
             onChange: (String time) {
               final parts = time.split(':');
+              int? remaining;
               if (parts.length == 2) {
-                _remainingSeconds = int.parse(parts[0]) * 60 + int.parse(parts[1]);
+                final m = int.tryParse(parts[0]);
+                final s = int.tryParse(parts[1]);
+                if (m != null && s != null) remaining = m * 60 + s;
               } else if (parts.length == 3) {
-                _remainingSeconds = int.parse(parts[0]) * 3600 + int.parse(parts[1]) * 60 + int.parse(parts[2]);
+                final h = int.tryParse(parts[0]);
+                final m = int.tryParse(parts[1]);
+                final s = int.tryParse(parts[2]);
+                if (h != null && m != null && s != null) {
+                  remaining = h * 3600 + m * 60 + s;
+                }
+              }
+              if (remaining != null) {
+                final elapsed = (_totalSeconds - remaining).clamp(0, _totalSeconds);
+                widget.onElapsedChanged(elapsed);
               }
             },
             onComplete: () {
-              _remainingSeconds = 0;
-              Navigator.pop(context);
+              widget.onElapsedChanged(_totalSeconds);
+              if (mounted) Navigator.pop(context);
             },
           ),
           

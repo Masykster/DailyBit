@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:provider/provider.dart';
-import 'package:intl/intl.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+
+import '../../models/diary_entry.dart';
 import '../../providers/diary_provider.dart';
 import '../../providers/habit_provider.dart';
-import '../../models/diary_entry.dart';
 import '../../widgets/diary_widgets.dart';
 
 class DiaryView extends StatefulWidget {
@@ -19,154 +20,15 @@ class DiaryView extends StatefulWidget {
 class _DiaryViewState extends State<DiaryView> {
   int? _dayFilter;
   int? _moodFilter;
+  bool _showAllEntries = false;
 
-  // ─── Write / Edit Note Dialog ───
   void _showWriteNoteDialog(BuildContext context, {DiaryEntry? editEntry}) {
-    final titleController = TextEditingController(text: editEntry?.title ?? '');
-    final bodyController = TextEditingController(text: editEntry?.body ?? '');
-    int selectedMood = editEntry?.moodLevel ?? 3;
-
     showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          backgroundColor: Theme.of(ctx).colorScheme.surface,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text(
-            editEntry != null ? 'Edit Note' : "Write Today's Note",
-            style: GoogleFonts.fredoka(fontWeight: FontWeight.bold, fontSize: 20),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: titleController,
-                  decoration: InputDecoration(
-                    labelText: 'Title',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    labelStyle: GoogleFonts.nunito(),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text('Mood', style: GoogleFonts.nunito(fontWeight: FontWeight.w700, fontSize: 13, color: Colors.grey.shade600)),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: kMoodData.map((m) {
-                    final level = m['level'] as int;
-                    final isSelected = selectedMood == level;
-                    return GestureDetector(
-                      onTap: () => setS(() => selectedMood = level),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: isSelected ? Color(m['color'] as int).withValues(alpha: 0.15) : Colors.transparent,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: isSelected ? Color(m['color'] as int) : Colors.transparent,
-                            width: 2,
-                          ),
-                        ),
-                        child: Column(
-                          children: [
-                            buildEmoji(m['asset'] as String, size: 30),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${m['level']}',
-                              style: GoogleFonts.fredoka(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: isSelected ? Color(m['color'] as int) : Colors.grey.shade500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-                Align(
-                  alignment: Alignment.center,
-                  child: Text(
-                    kMoodData[selectedMood - 1]['label'] as String,
-                    style: GoogleFonts.nunito(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(kMoodData[selectedMood - 1]['color'] as int),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: bodyController,
-                  maxLines: 4,
-                  decoration: InputDecoration(
-                    labelText: 'Notes (diary)',
-                    alignLabelWithHint: true,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    labelStyle: GoogleFonts.nunito(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('CANCEL', style: GoogleFonts.nunito(color: Colors.grey, fontWeight: FontWeight.w700)),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                if (titleController.text.isNotEmpty || bodyController.text.isNotEmpty) {
-                  final now = DateTime.now();
-                  final mood = kMoodData[selectedMood - 1];
-                  if (editEntry != null) {
-                    final updated = DiaryEntry(
-                      id: editEntry.id,
-                      date: editEntry.date,
-                      dateLabel: editEntry.dateLabel,
-                      emoji: mood['asset'] as String,
-                      emojiColorHex: mood['color'] as int,
-                      moodLevel: selectedMood,
-                      title: titleController.text,
-                      body: bodyController.text,
-                    );
-                    context.read<DiaryProvider>().updateDiaryEntry(updated);
-                  } else {
-                    final newEntry = DiaryEntry(
-                      id: 0,
-                      date: DateFormat('yyyy-MM-dd').format(now),
-                      dateLabel: DateFormat('EEEE, MMM d').format(now),
-                      emoji: mood['asset'] as String,
-                      emojiColorHex: mood['color'] as int,
-                      moodLevel: selectedMood,
-                      title: titleController.text,
-                      body: bodyController.text,
-                    );
-                    context.read<DiaryProvider>().addDiaryEntry(newEntry);
-                  }
-                  Navigator.pop(ctx);
-                }
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF58CC02),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              child: Text(
-                editEntry != null ? 'UPDATE' : 'SAVE',
-                style: GoogleFonts.fredoka(color: Colors.white, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _WriteNoteDialog(editEntry: editEntry),
     );
   }
 
-  // ─── Detail Dialog ───
   void _showDetailDialog(BuildContext context, DiaryEntry entry) {
     final moodInfo = kMoodData[entry.moodLevel.clamp(1, 5) - 1];
     showDialog<void>(
@@ -205,7 +67,11 @@ class _DiaryViewState extends State<DiaryView> {
                       const SizedBox(width: 6),
                       Text(
                         moodInfo['label'] as String,
-                        style: GoogleFonts.nunito(fontSize: 12, fontWeight: FontWeight.w700, color: Color(moodInfo['color'] as int)),
+                        style: GoogleFonts.nunito(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color(moodInfo['color'] as int),
+                        ),
                       ),
                     ],
                   ),
@@ -243,30 +109,38 @@ class _DiaryViewState extends State<DiaryView> {
     );
   }
 
-  // ─── 3-dot menu ───
   void _showCardMenu(BuildContext context, DiaryEntry entry) {
     showModalBottomSheet<void>(
       context: context,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (_) => SafeArea(
+      builder: (sheetCtx) => SafeArea(
         child: Wrap(
           children: [
             ListTile(
               leading: const Icon(Icons.visibility_outlined, color: Color(0xFF58CC02)),
               title: Text('View Detail', style: GoogleFonts.nunito(fontWeight: FontWeight.w700)),
-              onTap: () { Navigator.pop(context); _showDetailDialog(context, entry); },
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                _showDetailDialog(context, entry);
+              },
             ),
             ListTile(
               leading: const Icon(Icons.edit_outlined, color: Color(0xFF1CB0F6)),
               title: Text('Edit', style: GoogleFonts.nunito(fontWeight: FontWeight.w700)),
-              onTap: () { Navigator.pop(context); _showWriteNoteDialog(context, editEntry: entry); },
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                _showWriteNoteDialog(context, editEntry: entry);
+              },
             ),
             ListTile(
               leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
               title: Text('Delete', style: GoogleFonts.nunito(fontWeight: FontWeight.w700, color: Colors.redAccent)),
-              onTap: () { Navigator.pop(context); context.read<DiaryProvider>().deleteDiaryEntry(entry.id); },
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                context.read<DiaryProvider>().deleteDiaryEntry(entry.id);
+              },
             ),
           ],
         ),
@@ -302,7 +176,8 @@ class _DiaryViewState extends State<DiaryView> {
       return const Center(child: CircularProgressIndicator(color: Color(0xFF58CC02)));
     }
 
-    final entries = _applyFilters(provider.diaryEntries);
+    final filtered = _applyFilters(provider.diaryEntries);
+    final visibleEntries = _showAllEntries ? filtered : filtered.take(10).toList();
 
     return Stack(
       children: [
@@ -314,7 +189,7 @@ class _DiaryViewState extends State<DiaryView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 12),
-                _buildHeader(context.watch<HabitProvider>()),
+                _buildHeader(),
                 const SizedBox(height: 24),
                 WriteNoteCard(onTap: () => _showWriteNoteDialog(context)),
                 const SizedBox(height: 20),
@@ -327,19 +202,23 @@ class _DiaryViewState extends State<DiaryView> {
                 const SizedBox(height: 24),
                 _buildSectionTitle('Recent Thoughts'),
                 const SizedBox(height: 20),
-                if (entries.isEmpty)
+                if (visibleEntries.isEmpty)
                   const Center(child: Text('No entries yet. Start writing!', style: TextStyle(color: Colors.grey)))
                 else
-                  ...entries.take(10).map((entry) => Padding(
-                    padding: const EdgeInsets.only(bottom: 16.0),
-                    child: DiaryEntryCard(
-                      entry: entry,
-                      onTap: () => _showDetailDialog(context, entry),
-                      onMenuTap: () => _showCardMenu(context, entry),
+                  ...visibleEntries.map(
+                    (entry) => Padding(
+                      padding: const EdgeInsets.only(bottom: 16.0),
+                      child: DiaryEntryCard(
+                        entry: entry,
+                        onTap: () => _showDetailDialog(context, entry),
+                        onMenuTap: () => _showCardMenu(context, entry),
+                      ),
                     ),
-                  )),
-                if (provider.diaryEntries.length > 10)
-                  ViewAllHistoryButton(onTap: () {}),
+                  ),
+                if (!_showAllEntries && filtered.length > 10)
+                  ViewAllHistoryButton(
+                    onTap: () => setState(() => _showAllEntries = true),
+                  ),
                 const SizedBox(height: 100),
               ],
             ),
@@ -372,40 +251,58 @@ class _DiaryViewState extends State<DiaryView> {
     );
   }
 
-  Widget _buildHeader(HabitProvider provider) {
+  Widget _buildHeader() {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Row(
           children: [
             Container(
-              width: 32, height: 32,
-              decoration: BoxDecoration(color: const Color(0xFFE8F5E9), borderRadius: BorderRadius.circular(8)),
-              child: const Center(child: FaIcon(FontAwesomeIcons.leaf, color: Color(0xFF58CC02), size: 18)),
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: const Color(0xFFE8F5E9),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Center(
+                child: FaIcon(FontAwesomeIcons.leaf, color: Color(0xFF58CC02), size: 18),
+              ),
             ),
             const SizedBox(width: 10),
             Text(
               'Daily Diary',
-              style: TextStyle(fontFamily: 'Fredoka', fontSize: 22, fontWeight: FontWeight.w800, color: Theme.of(context).colorScheme.onSurface),
-            ),
-          ],
-        ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SvgPicture.asset(
-              provider.isStreakActiveToday ? 'assets/icons/fire-streak.svg' : 'assets/icons/streak_fire_inactive.svg',
-              width: 24, height: 24,
-            ),
-            const SizedBox(width: 4),
-            Text(
-              '${provider.currentStreak}',
-              style: GoogleFonts.fredoka(
-                fontSize: 18, fontWeight: FontWeight.w800,
-                color: provider.isStreakActiveToday ? const Color(0xFFFF9600) : Colors.grey.shade400,
+              style: TextStyle(
+                fontFamily: 'Fredoka',
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: Theme.of(context).colorScheme.onSurface,
               ),
             ),
           ],
+        ),
+        Selector<HabitProvider, ({int streak, bool active})>(
+          selector: (_, hp) => (streak: hp.currentStreak, active: hp.isStreakActiveToday),
+          builder: (_, data, _) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SvgPicture.asset(
+                data.active
+                    ? 'assets/icons/fire-streak.svg'
+                    : 'assets/icons/streak_fire_inactive.svg',
+                width: 24,
+                height: 24,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '${data.streak}',
+                style: GoogleFonts.fredoka(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: data.active ? const Color(0xFFFF9600) : Colors.grey.shade400,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -414,9 +311,197 @@ class _DiaryViewState extends State<DiaryView> {
   Widget _buildSectionTitle(String title) {
     return Row(
       children: [
-        Text(title, style: GoogleFonts.fredoka(fontSize: 20, fontWeight: FontWeight.w800, color: Theme.of(context).colorScheme.onSurface)),
+        Text(
+          title,
+          style: GoogleFonts.fredoka(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: Theme.of(context).colorScheme.onSurface,
+          ),
+        ),
         const SizedBox(width: 12),
         Expanded(child: Divider(color: Colors.grey.shade300, thickness: 1)),
+      ],
+    );
+  }
+}
+
+class _WriteNoteDialog extends StatefulWidget {
+  const _WriteNoteDialog({this.editEntry});
+
+  final DiaryEntry? editEntry;
+
+  @override
+  State<_WriteNoteDialog> createState() => _WriteNoteDialogState();
+}
+
+class _WriteNoteDialogState extends State<_WriteNoteDialog> {
+  late final TextEditingController _titleController;
+  late final TextEditingController _bodyController;
+  late int _selectedMood;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleController = TextEditingController(text: widget.editEntry?.title ?? '');
+    _bodyController = TextEditingController(text: widget.editEntry?.body ?? '');
+    _selectedMood = widget.editEntry?.moodLevel.clamp(1, 5) ?? 3;
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _bodyController.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (_titleController.text.isEmpty && _bodyController.text.isEmpty) return;
+
+    final now = DateTime.now();
+    final mood = kMoodData[_selectedMood - 1];
+    final diaryProvider = context.read<DiaryProvider>();
+
+    if (widget.editEntry != null) {
+      final updated = DiaryEntry(
+        id: widget.editEntry!.id,
+        date: widget.editEntry!.date,
+        dateLabel: widget.editEntry!.dateLabel,
+        emoji: mood['asset'] as String,
+        emojiColorHex: mood['color'] as int,
+        moodLevel: _selectedMood,
+        title: _titleController.text,
+        body: _bodyController.text,
+      );
+      diaryProvider.updateDiaryEntry(updated);
+    } else {
+      final newEntry = DiaryEntry(
+        id: 0,
+        date: DateFormat('yyyy-MM-dd').format(now),
+        dateLabel: DateFormat('EEEE, MMM d').format(now),
+        emoji: mood['asset'] as String,
+        emojiColorHex: mood['color'] as int,
+        moodLevel: _selectedMood,
+        title: _titleController.text,
+        body: _bodyController.text,
+      );
+      diaryProvider.addDiaryEntry(newEntry);
+    }
+
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isEditing = widget.editEntry != null;
+    return AlertDialog(
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Text(
+        isEditing ? 'Edit Note' : "Write Today's Note",
+        style: GoogleFonts.fredoka(fontWeight: FontWeight.bold, fontSize: 20),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _titleController,
+              decoration: InputDecoration(
+                labelText: 'Title',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                labelStyle: GoogleFonts.nunito(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Mood',
+              style: GoogleFonts.nunito(
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                color: Colors.grey.shade600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: kMoodData.map((m) {
+                final level = m['level'] as int;
+                final isSelected = _selectedMood == level;
+                final moodColor = Color(m['color'] as int);
+                return GestureDetector(
+                  onTap: () => setState(() => _selectedMood = level),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: isSelected ? moodColor.withValues(alpha: 0.15) : Colors.transparent,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isSelected ? moodColor : Colors.transparent,
+                        width: 2,
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        buildEmoji(m['asset'] as String, size: 30),
+                        const SizedBox(height: 2),
+                        Text(
+                          '$level',
+                          style: GoogleFonts.fredoka(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: isSelected ? moodColor : Colors.grey.shade500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            Align(
+              alignment: Alignment.center,
+              child: Text(
+                kMoodData[_selectedMood - 1]['label'] as String,
+                style: GoogleFonts.nunito(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(kMoodData[_selectedMood - 1]['color'] as int),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _bodyController,
+              maxLines: 4,
+              decoration: InputDecoration(
+                labelText: 'Notes (diary)',
+                alignLabelWithHint: true,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                labelStyle: GoogleFonts.nunito(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('CANCEL', style: GoogleFonts.nunito(color: Colors.grey, fontWeight: FontWeight.w700)),
+        ),
+        ElevatedButton(
+          onPressed: _save,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF58CC02),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+          child: Text(
+            isEditing ? 'UPDATE' : 'SAVE',
+            style: GoogleFonts.fredoka(color: Colors.white, fontWeight: FontWeight.w700),
+          ),
+        ),
       ],
     );
   }

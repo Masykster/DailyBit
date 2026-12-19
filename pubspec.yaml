@@ -33,16 +33,12 @@ dependencies:
   chiclet: ^1.2.1
   font_awesome_flutter: ^11.0.0
   flutter_animate: ^4.5.2
-  firebase_core: ^4.7.0
-  firebase_auth: ^6.4.0
-  google_sign_in: ^6.2.1
   flutter_native_splash: ^2.4.7
   cupertino_calendar_picker: ^2.2.6
   persistent_bottom_nav_bar: ^6.2.1
   flex_color_scheme: ^8.0.0
-  cloud_firestore: ^6.3.0
-  firebase_storage: ^13.0.0
   image_picker: ^1.2.2
+  file_picker: ^13.0.0
   cherry_toast: ^1.13.0
   circular_countdown_timer: ^0.2.4
   introduction_screen: ^4.0.0

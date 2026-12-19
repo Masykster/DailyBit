@@ -3,20 +3,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:path_provider/path_provider.dart';
-
 import 'package:flex_color_scheme/flex_color_scheme.dart';
-import 'screens/splash_screen.dart';
-
 import 'package:provider/provider.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'firebase_options.dart';
-import 'providers/habit_provider.dart';
+
 import 'providers/diary_provider.dart';
+import 'providers/habit_provider.dart';
+import 'screens/splash_screen.dart';
+import 'services/backup_service.dart';
 import 'services/database_helper.dart';
 import 'services/notification_service.dart';
-import 'services/auth_service.dart';
+import 'services/profile_store.dart';
 
-// Shared Fredoka headline overrides — applied to both light and dark textTheme
+// Shared Fredoka headline overrides — applied to the light text theme.
 TextTheme _fredokaOverrides(TextTheme base, Color headingColor) {
   return base.copyWith(
     displayLarge: GoogleFonts.fredoka(fontSize: 57, fontWeight: FontWeight.w800, color: headingColor),
@@ -34,25 +32,17 @@ TextTheme _fredokaOverrides(TextTheme base, Color headingColor) {
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialize Isar database
-  String dbDir = '';
+  // Initialize local Isar database & profile store
+  String appDir = '';
   if (!kIsWeb) {
     final dir = await getApplicationDocumentsDirectory();
-    dbDir = dir.path;
+    appDir = dir.path;
   }
-  await DatabaseHelper.instance.init(dbDir);
+  await DatabaseHelper.instance.init(appDir);
+  await ProfileStore.instance.init(appDir);
 
-  // Initialize notification service (no-op on web)
+  // Initialize local notification service (no-op on web)
   await NotificationService.instance.init();
-
-  // Initialize Firebase safely
-  try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-  } catch (e) {
-    debugPrint('Firebase init failed: $e');
-  }
 
   // ─── Global Error Handlers ───
   FlutterError.onError = (FlutterErrorDetails details) {
@@ -66,15 +56,29 @@ void main() async {
     debugPrint('┌── PlatformError ──');
     debugPrint('│ $error');
     debugPrint('└── ${stack.toString().split('\n').take(5).join('\n│ ')}');
-    return true; // Handled — prevent crash
+    return true;
   };
+
+  final db = DatabaseHelper.instance;
+  final profileStore = ProfileStore.instance;
+  final backupService = BackupService(
+    habitRepository: db,
+    diaryRepository: db,
+    dataStore: db,
+    profileStore: profileStore,
+  );
 
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider<HabitProvider>(create: (_) => HabitProvider()),
-        ChangeNotifierProvider<DiaryProvider>(create: (_) => DiaryProvider()),
-        ChangeNotifierProvider<AuthService>(create: (_) => AuthService()),
+        ChangeNotifierProvider<ProfileStore>.value(value: profileStore),
+        Provider<BackupService>.value(value: backupService),
+        ChangeNotifierProvider<HabitProvider>(
+          create: (_) => HabitProvider(repository: db),
+        ),
+        ChangeNotifierProvider<DiaryProvider>(
+          create: (_) => DiaryProvider(repository: db),
+        ),
       ],
       child: const DailybitApp(),
     ),
@@ -86,12 +90,10 @@ class DailybitApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Duolingo Brand colors
     const primary = Color(0xFF58CC02);
-    const primaryLight = Color(0xFFDDF4FF); // Light blue for active states
-    const secondary = Color(0xFF1CB0F6); // Primary Blue
+    const primaryLight = Color(0xFFDDF4FF);
+    const secondary = Color(0xFF1CB0F6);
 
-    // Light theme via FlexColorScheme
     final lightTheme = FlexThemeData.light(
       colors: FlexSchemeColor.from(
         primary: primary,
@@ -111,14 +113,12 @@ class DailybitApp extends StatelessWidget {
       scaffoldBackgroundColor: const Color(0xFFFFFFFF),
       textTheme: _fredokaOverrides(
         GoogleFonts.nunitoTextTheme(ThemeData.light().textTheme),
-        const Color(0xFF4B4B4B), // Dark Text
+        const Color(0xFF4B4B4B),
       ),
     );
 
-
-
     return MaterialApp(
-      title: 'Dailybit',
+      title: 'DailyBit',
       debugShowCheckedModeBanner: false,
       theme: lightTheme,
       localizationsDelegates: const [

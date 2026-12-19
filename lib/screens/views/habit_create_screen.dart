@@ -217,61 +217,25 @@ class _HabitCreateScreenState extends State<HabitCreateScreen> {
   }
 
   void _showDurationPicker() {
-    int tempMins = _goalType == 'duration' ? _goalValue : 15;
+    final initialMins = _goalType == 'duration' ? _goalValue.clamp(1, 120) : 15;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(24.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Duration (Minutes)', style: GoogleFonts.fredoka(fontSize: 20, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 24),
-                    SizedBox(
-                      height: 150,
-                      child: CupertinoPicker(
-                        scrollController: FixedExtentScrollController(initialItem: tempMins - 1),
-                        itemExtent: 40.0,
-                        onSelectedItemChanged: (int index) {
-                          setModalState(() => tempMins = index + 1);
-                        },
-                        children: List<Widget>.generate(120, (int index) {
-                          return Center(
-                            child: Text(
-                              '${index + 1} min',
-                              style: GoogleFonts.nunito(fontSize: 24, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.onSurface),
-                            ),
-                          );
-                        }),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    ChicletAnimatedButton(
-                      onPressed: () {
-                        setState(() {
-                          _goalType = 'duration';
-                          _goalValue = tempMins;
-                        });
-                        Navigator.pop(context);
-                      },
-                      backgroundColor: const Color(0xFF6B9B85),
-                      buttonColor: const Color(0xFF4CA020),
-                      width: double.infinity,
-                      child: Text('SAVE', style: GoogleFonts.fredoka(color: Colors.white, fontWeight: FontWeight.bold)),
-                    )
-                  ],
-                ),
-              ),
-            );
-          }
-        );
-      },
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => _WheelPickerSheet(
+        title: 'Duration (Minutes)',
+        itemCount: 120,
+        initialValue: initialMins,
+        unitLabel: 'min',
+        onSaved: (value) {
+          setState(() {
+            _goalType = 'duration';
+            _goalValue = value;
+          });
+        },
+      ),
     );
   }
 
@@ -320,61 +284,25 @@ class _HabitCreateScreenState extends State<HabitCreateScreen> {
   }
 
   void _showGoalTimesPicker() {
-    int tempReps = _goalType == 'repeat' ? _goalValue : 2;
+    final initialReps = _goalType == 'repeat' ? _goalValue.clamp(1, 50) : 2;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(24.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Goal (Times)', style: GoogleFonts.fredoka(fontSize: 20, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 24),
-                    SizedBox(
-                      height: 150,
-                      child: CupertinoPicker(
-                        scrollController: FixedExtentScrollController(initialItem: tempReps - 1),
-                        itemExtent: 40.0,
-                        onSelectedItemChanged: (int index) {
-                          setModalState(() => tempReps = index + 1);
-                        },
-                        children: List<Widget>.generate(50, (int index) {
-                          return Center(
-                            child: Text(
-                              '${index + 1} times',
-                              style: GoogleFonts.nunito(fontSize: 24, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.onSurface),
-                            ),
-                          );
-                        }),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    ChicletAnimatedButton(
-                      onPressed: () {
-                        setState(() {
-                          _goalType = 'repeat';
-                          _goalValue = tempReps;
-                        });
-                        Navigator.pop(context);
-                      },
-                      backgroundColor: const Color(0xFF6B9B85),
-                      buttonColor: const Color(0xFF4CA020),
-                      width: double.infinity,
-                      child: Text('SAVE', style: GoogleFonts.fredoka(color: Colors.white, fontWeight: FontWeight.bold)),
-                    )
-                  ],
-                ),
-              ),
-            );
-          }
-        );
-      },
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => _WheelPickerSheet(
+        title: 'Goal (Times)',
+        itemCount: 50,
+        initialValue: initialReps,
+        unitLabel: 'times',
+        onSaved: (value) {
+          setState(() {
+            _goalType = 'repeat';
+            _goalValue = value;
+          });
+        },
+      ),
     );
   }
 
@@ -708,6 +636,96 @@ class _HabitCreateScreenState extends State<HabitCreateScreen> {
               ),
             ],
             const SizedBox(height: 32),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WheelPickerSheet extends StatefulWidget {
+  const _WheelPickerSheet({
+    required this.title,
+    required this.itemCount,
+    required this.initialValue,
+    required this.unitLabel,
+    required this.onSaved,
+  });
+
+  final String title;
+  final int itemCount;
+  final int initialValue;
+  final String unitLabel;
+  final ValueChanged<int> onSaved;
+
+  @override
+  State<_WheelPickerSheet> createState() => _WheelPickerSheetState();
+}
+
+class _WheelPickerSheetState extends State<_WheelPickerSheet> {
+  late final FixedExtentScrollController _scrollController;
+  late int _selectedValue;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedValue = widget.initialValue.clamp(1, widget.itemCount);
+    _scrollController = FixedExtentScrollController(initialItem: _selectedValue - 1);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(24.0),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              widget.title,
+              style: GoogleFonts.fredoka(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              height: 150,
+              child: CupertinoPicker(
+                scrollController: _scrollController,
+                itemExtent: 40.0,
+                onSelectedItemChanged: (int index) => _selectedValue = index + 1,
+                children: List<Widget>.generate(widget.itemCount, (int index) {
+                  return Center(
+                    child: Text(
+                      '${index + 1} ${widget.unitLabel}',
+                      style: GoogleFonts.nunito(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ),
+            const SizedBox(height: 24),
+            ChicletAnimatedButton(
+              onPressed: () {
+                widget.onSaved(_selectedValue);
+                Navigator.pop(context);
+              },
+              backgroundColor: const Color(0xFF6B9B85),
+              buttonColor: const Color(0xFF4CA020),
+              width: double.infinity,
+              child: Text(
+                'SAVE',
+                style: GoogleFonts.fredoka(color: Colors.white, fontWeight: FontWeight.bold),
+              ),
+            ),
           ],
         ),
       ),
