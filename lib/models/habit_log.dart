@@ -1,8 +1,3 @@
-import 'package:isar_plus/isar_plus.dart';
-
-part 'habit_log.g.dart';
-
-@collection
 class HabitLog {
   HabitLog({
     required this.id,
@@ -13,14 +8,24 @@ class HabitLog {
   });
 
   final int id;
+  int habitId;
+  String date; // Format: YYYY-MM-DD
+  bool isCompleted;
+  int progress;
 
-  @Index(composite: ['date'])
-  late int habitId;
+  Map<String, Object?> toMap({bool includeId = true}) => <String, Object?>{
+        if (includeId) 'id': id,
+        'habitId': habitId,
+        'date': date,
+        'isCompleted': isCompleted ? 1 : 0,
+        'progress': progress,
+      };
 
-  @Index()
-  late String date; // Format: YYYY-MM-DD
-
-  late bool isCompleted;
-
-  late int progress;
+  factory HabitLog.fromMap(Map<String, Object?> map) => HabitLog(
+        id: (map['id'] as int?) ?? 0,
+        habitId: (map['habitId'] as int?) ?? 0,
+        date: (map['date'] as String?) ?? '',
+        isCompleted: map['isCompleted'] == 1 || map['isCompleted'] == true,
+        progress: (map['progress'] as int?) ?? 0,
+      );
 }

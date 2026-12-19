@@ -1,8 +1,3 @@
-import 'package:isar_plus/isar_plus.dart';
-
-part 'diary_entry.g.dart';
-
-@collection
 class DiaryEntry {
   DiaryEntry({
     required this.id,
@@ -16,14 +11,33 @@ class DiaryEntry {
   });
 
   final int id;
+  String date; // ISO 'YYYY-MM-DD'
+  String dateLabel; // E.g., 'Monday, Oct 24'
+  String emoji;
+  int emojiColorHex;
+  int moodLevel; // 1=Horrible, 2=Sad, 3=Neutral, 4=Happy, 5=Amazing
+  String title;
+  String body;
 
-  @Index()
-  late String date; // ISO 'YYYY-MM-DD'
+  Map<String, Object?> toMap({bool includeId = true}) => <String, Object?>{
+        if (includeId) 'id': id,
+        'date': date,
+        'dateLabel': dateLabel,
+        'emoji': emoji,
+        'emojiColorHex': emojiColorHex,
+        'moodLevel': moodLevel,
+        'title': title,
+        'body': body,
+      };
 
-  late String dateLabel; // E.g., 'Monday, Oct 24'
-  late String emoji;
-  late int emojiColorHex;
-  late int moodLevel; // 1=Horrible, 2=Sad, 3=Neutral, 4=Happy, 5=Amazing
-  late String title;
-  late String body;
+  factory DiaryEntry.fromMap(Map<String, Object?> map) => DiaryEntry(
+        id: (map['id'] as int?) ?? 0,
+        date: (map['date'] as String?) ?? '',
+        dateLabel: (map['dateLabel'] as String?) ?? '',
+        emoji: (map['emoji'] as String?) ?? '',
+        emojiColorHex: (map['emojiColorHex'] as int?) ?? 0,
+        moodLevel: ((map['moodLevel'] as int?) ?? 3).clamp(1, 5),
+        title: (map['title'] as String?) ?? '',
+        body: (map['body'] as String?) ?? '',
+      );
 }

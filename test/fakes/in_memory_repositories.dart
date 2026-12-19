@@ -36,6 +36,8 @@ class InMemoryDatabase
       timeOfDay: habit.timeOfDay,
       goalType: habit.goalType,
       goalValue: habit.goalValue,
+      scheduleDaysMask: habit.scheduleDaysMask,
+      isArchived: habit.isArchived,
     );
     _habits.add(copy);
     return copy;

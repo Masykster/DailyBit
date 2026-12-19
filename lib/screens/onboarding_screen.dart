@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:introduction_screen/introduction_screen.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'home_page.dart';
 
@@ -45,7 +44,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           borderRadius: BorderRadius.circular(24),
         ),
         child: Center(
-          child: SvgPicture.asset(assetName, width: 220),
+          child: Image.asset(assetName, width: 220, fit: BoxFit.contain),
         ),
       );
     }
@@ -83,25 +82,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           PageViewModel(
             title: 'Welcome to DailyBit',
             body: 'We’re here to help you grow and become the best version of yourself.',
-            image: buildImage('assets/onboarding-ilust/page1.svg'),
+            image: buildImage('assets/onboarding-ilust/page1.webp'),
             decoration: pageDecoration,
           ),
           PageViewModel(
             title: 'Track your habits',
             body: 'Build a better routine and motivate yourself to achieve even more.',
-            image: buildImage('assets/onboarding-ilust/page2.svg'),
+            image: buildImage('assets/onboarding-ilust/page2.webp'),
             decoration: pageDecoration,
           ),
           PageViewModel(
             title: 'Explore insights',
             body: 'Journal your thoughts and get an overview of how you are performing.',
-            image: buildImage('assets/onboarding-ilust/page3.svg'),
+            image: buildImage('assets/onboarding-ilust/page3.webp'),
             decoration: pageDecoration,
           ),
           PageViewModel(
             title: 'Start your journey',
             body: 'Join us today and make every single day a little bit better.',
-            image: buildImage('assets/onboarding-ilust/page4.svg'),
+            image: buildImage('assets/onboarding-ilust/page4.webp'),
             decoration: pageDecoration,
           ),
         ],

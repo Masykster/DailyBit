@@ -51,12 +51,15 @@ void main() {
 
     expect(find.text('Guest'), findsOneWidget);
     expect(find.text('Backup & Restore (JSON)'), findsOneWidget);
+    expect(find.text('Appearance'), findsOneWidget);
+    expect(find.text('Reminder Time'), findsOneWidget);
+    expect(find.text('LVL 1'), findsOneWidget);
     expect(find.text('LOGIN'), findsNothing);
     expect(find.text('LOGOUT'), findsNothing);
     expect(find.text('Sync to Cloud Store'), findsNothing);
   });
 
-  testWidgets('HomePage applies top SafeArea so TODAY header clears the status bar', (WidgetTester tester) async {
+  testWidgets('HomePage applies top SafeArea and renders starter templates when empty', (WidgetTester tester) async {
     const statusBarHeight = 36.0;
     final innerApp = await _buildTestApp(const HomePage());
 
@@ -74,5 +77,6 @@ void main() {
 
     final todayRect = tester.getTopLeft(find.text('TODAY'));
     expect(todayRect.dy, greaterThanOrEqualTo(statusBarHeight));
+    expect(find.text('Start with a quick habit'), findsOneWidget);
   });
 }

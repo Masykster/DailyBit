@@ -1,16 +1,16 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../domain/habit_analytics.dart';
 import '../../providers/diary_provider.dart';
 import '../../providers/habit_provider.dart';
 import '../../services/backup_service.dart';
@@ -26,24 +26,7 @@ class MeView extends StatefulWidget {
 }
 
 class _MeViewState extends State<MeView> {
-  static const String _keyNotificationsEnabled = 'notificationsEnabled';
-
-  bool _notificationsEnabled = false;
   bool _isBusyBackup = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadPreferences();
-  }
-
-  Future<void> _loadPreferences() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() {
-      _notificationsEnabled = prefs.getBool(_keyNotificationsEnabled) ?? false;
-    });
-  }
 
   Future<void> _showEditProfileDialog() async {
     final profileStore = context.read<ProfileStore>();
@@ -304,207 +287,415 @@ class _MeViewState extends State<MeView> {
   }
 
   Future<void> _toggleReminders(bool val) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_keyNotificationsEnabled, val);
-    if (!mounted) return;
-    setState(() => _notificationsEnabled = val);
-
+    final profileStore = context.read<ProfileStore>();
     if (val) {
       final granted = await NotificationService.instance.requestPermission();
       if (granted) {
-        await NotificationService.instance.scheduleDailyReminder();
+        await profileStore.setReminderSettings(enabled: true);
+        await NotificationService.instance.scheduleDailyReminder(
+          hour: profileStore.reminderHour,
+          minute: profileStore.reminderMinute,
+        );
         if (mounted) AppToast.success(context, 'Reminders enabled');
       } else {
-        await prefs.setBool(_keyNotificationsEnabled, false);
-        if (!mounted) return;
-        setState(() => _notificationsEnabled = false);
-        AppToast.warning(context, 'Permission denied');
+        await profileStore.setReminderSettings(enabled: false);
+        if (mounted) AppToast.warning(context, 'Permission denied');
       }
     } else {
+      await profileStore.setReminderSettings(enabled: false);
       await NotificationService.instance.cancelAll();
       if (mounted) AppToast.info(context, 'Reminders disabled');
     }
   }
 
+  Future<void> _pickReminderTime() async {
+    final profileStore = context.read<ProfileStore>();
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: profileStore.reminderTime,
+    );
+    if (picked == null) return;
+
+    await profileStore.setReminderSettings(
+      hour: picked.hour,
+      minute: picked.minute,
+    );
+    if (profileStore.notificationsEnabled) {
+      await NotificationService.instance.scheduleDailyReminder(
+        hour: picked.hour,
+        minute: picked.minute,
+      );
+    }
+    if (!mounted) return;
+    final label = _formatTime(picked.hour, picked.minute);
+    AppToast.success(context, 'Reminder set to $label');
+  }
+
+  String _formatTime(int hour, int minute) =>
+      '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
+
   @override
   Widget build(BuildContext context) {
     final profileStore = context.watch<ProfileStore>();
+    final hp = context.watch<HabitProvider>();
+    final dp = context.watch<DiaryProvider>();
+    final cs = Theme.of(context).colorScheme;
     final avatarImage = profileStore.avatarImage;
+
+    final xp = HabitAnalytics.computeXp(
+      completedLogsCount: hp.totalHabitsFinished,
+      diaryEntriesCount: dp.diaryEntries.length,
+      longestStreakDays: hp.longestStreak,
+    );
 
     return Container(
       color: Theme.of(context).scaffoldBackgroundColor,
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
         child: Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'My Profile',
-                  style: GoogleFonts.fredoka(
-                    fontSize: 36,
-                    fontWeight: FontWeight.w800,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'My Profile',
+                style: GoogleFonts.fredoka(
+                  fontSize: 36,
+                  fontWeight: FontWeight.w800,
+                  color: cs.onSurface,
                 ),
               ),
-              const SizedBox(height: 24),
+            ),
+            const SizedBox(height: 20),
 
-              // Avatar Profile
-              GestureDetector(
-                onTap: _showEditProfileDialog,
-                child: Container(
-                  width: 100,
-                  height: 100,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFD4EBE1),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 4),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.05),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                    image: avatarImage != null
-                        ? DecorationImage(image: avatarImage, fit: BoxFit.cover)
-                        : null,
-                  ),
-                  child: avatarImage == null
-                      ? const Icon(
-                          Icons.person_outline,
-                          size: 50,
-                          color: Color(0xFF6B9B85),
-                        )
-                      : null,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    profileStore.displayName,
-                    style: GoogleFonts.fredoka(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                      color: Theme.of(context).colorScheme.onSurface,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: _showEditProfileDialog,
-                    behavior: HitTestBehavior.opaque,
-                    child: const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: Icon(Icons.edit, size: 20, color: Colors.grey),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-
-              // Stats Card
-              Consumer<HabitProvider>(
-                builder: (context, hp, _) {
-                  return Container(
-                    padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 24),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surface,
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.04),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        _buildStatItem('assets/icons/streak_fire.svg', '${hp.currentStreak}', 'Day Streak'),
-                        Container(width: 1, height: 40, color: Theme.of(context).dividerColor),
-                        _buildStatItem('assets/icons/check_done.svg', '${hp.totalHabitsFinished}', 'Completed'),
-                        Container(width: 1, height: 40, color: Theme.of(context).dividerColor),
-                        _buildStatItem('assets/icons/total_habits.svg', '${hp.habits.length}', 'Total Habits'),
-                      ],
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 24),
-
-              // Menu Options
-              Container(
+            // Avatar Profile
+            GestureDetector(
+              onTap: _showEditProfileDialog,
+              child: Container(
+                width: 96,
+                height: 96,
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surface,
-                  borderRadius: BorderRadius.circular(20),
+                  color: const Color(0xFFD4EBE1),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: cs.surface, width: 4),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.02),
+                      color: Colors.black.withValues(alpha: 0.08),
                       blurRadius: 10,
                       offset: const Offset(0, 4),
                     ),
                   ],
+                  image: avatarImage != null
+                      ? DecorationImage(image: avatarImage, fit: BoxFit.cover)
+                      : null,
                 ),
-                child: Column(
-                  children: [
-                    _buildMenuTile(
-                      icon: Icons.import_export_rounded,
-                      title: 'Backup & Restore (JSON)',
-                      subtitle: _isBusyBackup ? 'Processing backup...' : 'Export or import local data',
-                      iconColor: Colors.blueAccent,
-                      onTap: _showBackupDialog,
-                    ),
-                    Divider(height: 1, color: Theme.of(context).dividerColor),
-                    _buildMenuTile(
-                      icon: Icons.delete_outline,
-                      title: 'Clear Data',
-                      subtitle: 'Delete tasks and notes',
-                      iconColor: Colors.redAccent,
-                      onTap: _showClearDataDialog,
-                    ),
-                    Divider(height: 1, color: Theme.of(context).dividerColor),
-                    _buildSwitchTile(
-                      icon: Icons.notifications_active_outlined,
-                      title: 'Daily Reminders',
-                      subtitle: 'Get notified to complete habits',
-                      iconColor: Colors.orange,
-                      value: _notificationsEnabled,
-                      onChanged: _toggleReminders,
-                    ),
-                  ],
-                ),
+                child: avatarImage == null
+                    ? const Icon(
+                        Icons.person_outline,
+                        size: 48,
+                        color: Color(0xFF6B9B85),
+                      )
+                    : null,
               ),
-              const SizedBox(height: 32),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  profileStore.displayName,
+                  style: GoogleFonts.fredoka(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    color: cs.onSurface,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                GestureDetector(
+                  onTap: _showEditProfileDialog,
+                  behavior: HitTestBehavior.opaque,
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Icon(Icons.edit, size: 18, color: cs.onSurfaceVariant),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
 
+            // ─── XP & LEVEL CARD ───
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    const Color(0xFF58CC02).withValues(alpha: 0.16),
+                    const Color(0xFF1CB0F6).withValues(alpha: 0.12),
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0xFF58CC02).withValues(alpha: 0.3)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF58CC02),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              'LVL ${xp.level}',
+                              style: GoogleFonts.fredoka(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            xp.title,
+                            style: GoogleFonts.fredoka(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: cs.onSurface,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        '${xp.totalXp} XP',
+                        style: GoogleFonts.fredoka(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF58A700),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: xp.progress,
+                      minHeight: 8,
+                      backgroundColor: cs.outlineVariant.withValues(alpha: 0.5),
+                      valueColor: const AlwaysStoppedAnimation(Color(0xFF58CC02)),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${xp.currentLevelXp} / ${xp.nextLevelXp} XP to Level ${xp.level + 1}',
+                    style: GoogleFonts.nunito(fontSize: 11, color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+
+            // Stats Card
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 20),
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _buildStatItem('assets/icons/streak_fire.svg', '${hp.currentStreak}', 'Day Streak'),
+                  Container(width: 1, height: 36, color: Theme.of(context).dividerColor),
+                  _buildStatItem('assets/icons/check_done.svg', '${hp.totalHabitsFinished}', 'Completed'),
+                  Container(width: 1, height: 36, color: Theme.of(context).dividerColor),
+                  _buildStatItem('assets/icons/total_habits.svg', '${hp.activeHabits.length}', 'Active'),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+
+            // ─── THEME SWITCHER ───
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Appearance',
+                    style: GoogleFonts.nunito(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      _themeOptionChip(
+                        context,
+                        label: 'Light',
+                        icon: Icons.light_mode_rounded,
+                        mode: ThemeMode.light,
+                        current: profileStore.themeMode,
+                        onSelect: profileStore.setThemeMode,
+                      ),
+                      const SizedBox(width: 8),
+                      _themeOptionChip(
+                        context,
+                        label: 'Dark',
+                        icon: Icons.dark_mode_rounded,
+                        mode: ThemeMode.dark,
+                        current: profileStore.themeMode,
+                        onSelect: profileStore.setThemeMode,
+                      ),
+                      const SizedBox(width: 8),
+                      _themeOptionChip(
+                        context,
+                        label: 'System',
+                        icon: Icons.brightness_auto_rounded,
+                        mode: ThemeMode.system,
+                        current: profileStore.themeMode,
+                        onSelect: profileStore.setThemeMode,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+
+            // Menu Options
+            Container(
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+              ),
+              child: Column(
+                children: [
+                  _buildMenuTile(
+                    icon: Icons.import_export_rounded,
+                    title: 'Backup & Restore (JSON)',
+                    subtitle: _isBusyBackup ? 'Processing backup...' : 'Export or import local data',
+                    iconColor: Colors.blueAccent,
+                    onTap: _showBackupDialog,
+                  ),
+                  Divider(height: 1, color: Theme.of(context).dividerColor),
+                  _buildSwitchTile(
+                    icon: Icons.notifications_active_outlined,
+                    title: 'Daily Reminders',
+                    subtitle:
+                        'Scheduled at ${_formatTime(profileStore.reminderHour, profileStore.reminderMinute)}',
+                    iconColor: Colors.orange,
+                    value: profileStore.notificationsEnabled,
+                    onChanged: _toggleReminders,
+                  ),
+                  Divider(height: 1, color: Theme.of(context).dividerColor),
+                  _buildMenuTile(
+                    icon: Icons.schedule_rounded,
+                    title: 'Reminder Time',
+                    subtitle:
+                        'Tap to change (${_formatTime(profileStore.reminderHour, profileStore.reminderMinute)})',
+                    iconColor: const Color(0xFF58CC02),
+                    onTap: _pickReminderTime,
+                  ),
+                  Divider(height: 1, color: Theme.of(context).dividerColor),
+                  _buildMenuTile(
+                    icon: Icons.delete_outline,
+                    title: 'Clear Data',
+                    subtitle: 'Delete tasks and notes',
+                    iconColor: Colors.redAccent,
+                    onTap: _showClearDataDialog,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 28),
+
+            Text(
+              'DailyBit v1.1 (Offline-First)',
+              style: GoogleFonts.nunito(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Build better habits, one day at a time.',
+              style: GoogleFonts.nunito(
+                fontSize: 11,
+                color: cs.onSurfaceVariant,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+            const SizedBox(height: 24),
+          ].animate(interval: 40.ms).fade(duration: 300.ms).slideY(begin: 0.06, curve: Curves.easeOutQuad),
+        ),
+      ),
+    );
+  }
+
+  Widget _themeOptionChip(
+    BuildContext context, {
+    required String label,
+    required IconData icon,
+    required ThemeMode mode,
+    required ThemeMode current,
+    required Future<void> Function(ThemeMode) onSelect,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    final selected = mode == current;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onSelect(mode);
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF58CC02) : cs.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? const Color(0xFF58CC02) : cs.outlineVariant,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 15, color: selected ? Colors.white : cs.onSurfaceVariant),
+              const SizedBox(width: 5),
               Text(
-                'DailyBit v1.0 (Offline-First)',
-                style: GoogleFonts.nunito(
+                label,
+                style: GoogleFonts.fredoka(
                   fontSize: 12,
-                  color: Colors.grey.shade400,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? Colors.white : cs.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                'Build better habits, one day at a time.',
-                style: GoogleFonts.nunito(
-                  fontSize: 11,
-                  color: Colors.grey.shade400,
-                  fontStyle: FontStyle.italic,
-                ),
-              ),
-              const SizedBox(height: 16),
-            ].animate(interval: 50.ms).fade(duration: 400.ms).slideY(begin: 0.1, curve: Curves.easeOutQuad),
+            ],
+          ),
         ),
       ),
     );
   }
 
   Widget _buildStatItem(String svgAsset, String value, String label) {
+    final cs = Theme.of(context).colorScheme;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -518,7 +709,7 @@ class _MeViewState extends State<MeView> {
               style: GoogleFonts.fredoka(
                 fontSize: 20,
                 fontWeight: FontWeight.w800,
-                color: Theme.of(context).colorScheme.onSurface,
+                color: cs.onSurface,
               ),
             ),
           ],
@@ -528,7 +719,7 @@ class _MeViewState extends State<MeView> {
           label,
           style: GoogleFonts.nunito(
             fontSize: 11,
-            color: Colors.grey.shade500,
+            color: cs.onSurfaceVariant,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -543,33 +734,31 @@ class _MeViewState extends State<MeView> {
     required Color iconColor,
     required VoidCallback onTap,
   }) {
+    final cs = Theme.of(context).colorScheme;
     return ListTile(
       onTap: onTap,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
       leading: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: iconColor.withValues(alpha: 0.1),
+          color: iconColor.withValues(alpha: 0.12),
           shape: BoxShape.circle,
         ),
-        child: Icon(icon, color: iconColor, size: 24),
+        child: Icon(icon, color: iconColor, size: 22),
       ),
       title: Text(
         title,
         style: GoogleFonts.nunito(
-          fontSize: 16,
+          fontSize: 15,
           fontWeight: FontWeight.bold,
-          color: Theme.of(context).colorScheme.onSurface,
+          color: cs.onSurface,
         ),
       ),
       subtitle: Text(
         subtitle,
-        style: GoogleFonts.nunito(
-          fontSize: 12,
-          color: Colors.grey.shade500,
-        ),
+        style: GoogleFonts.nunito(fontSize: 12, color: cs.onSurfaceVariant),
       ),
-      trailing: Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey.shade400),
+      trailing: Icon(Icons.arrow_forward_ios, size: 15, color: cs.onSurfaceVariant),
     );
   }
 
@@ -581,33 +770,31 @@ class _MeViewState extends State<MeView> {
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
+    final cs = Theme.of(context).colorScheme;
     return SwitchListTile(
       value: value,
       onChanged: onChanged,
-      activeThumbColor: const Color(0xFF6B9B85),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      activeThumbColor: const Color(0xFF58CC02),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
       secondary: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: iconColor.withValues(alpha: 0.1),
+          color: iconColor.withValues(alpha: 0.12),
           shape: BoxShape.circle,
         ),
-        child: Icon(icon, color: iconColor, size: 24),
+        child: Icon(icon, color: iconColor, size: 22),
       ),
       title: Text(
         title,
         style: GoogleFonts.nunito(
-          fontSize: 16,
+          fontSize: 15,
           fontWeight: FontWeight.bold,
-          color: Theme.of(context).colorScheme.onSurface,
+          color: cs.onSurface,
         ),
       ),
       subtitle: Text(
         subtitle,
-        style: GoogleFonts.nunito(
-          fontSize: 12,
-          color: Colors.grey.shade500,
-        ),
+        style: GoogleFonts.nunito(fontSize: 12, color: cs.onSurfaceVariant),
       ),
     );
   }

@@ -147,7 +147,7 @@ class _DayItem extends StatelessWidget {
               style: GoogleFonts.fredoka(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
-                color: Colors.grey.shade700,
+                color: Theme.of(context).colorScheme.onSurface,
               ),
             ),
           ),

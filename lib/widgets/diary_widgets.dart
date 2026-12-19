@@ -177,7 +177,11 @@ class DiaryEntryCard extends StatelessWidget {
             const SizedBox(height: 14),
             Text(
               truncateBody(entry.body),
-              style: GoogleFonts.nunito(fontSize: 14, color: Colors.grey.shade700, height: 1.6),
+              style: GoogleFonts.nunito(
+                fontSize: 14,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                height: 1.6,
+              ),
             ),
           ],
         ),
@@ -286,7 +290,7 @@ class DiaryFilterSection extends StatelessWidget {
                     style: GoogleFonts.nunito(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: selected ? Colors.white : Colors.grey.shade700,
+                      color: selected ? Colors.white : Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ),

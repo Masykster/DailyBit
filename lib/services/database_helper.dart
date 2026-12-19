@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:isar_plus/isar_plus.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite/sqflite.dart';
 
 import '../domain/repositories.dart';
 import '../models/diary_entry.dart';
@@ -12,42 +13,96 @@ class DatabaseHelper implements HabitRepository, DiaryRepository, BackupDataStor
   static final DatabaseHelper instance = DatabaseHelper._init();
   DatabaseHelper._init();
 
-  late Isar _isar;
-  Isar get isar => _isar;
+  static const int _dbVersion = 1;
+  static const String _dbName = 'dailybit.db';
+  static const String _keyMigrated = 'data_migrated_to_sqflite';
 
-  static const String _keyMigrated = 'data_migrated_to_isar';
+  Database? _db;
 
-  /// Initialize Isar and run one-time migration from legacy SharedPreferences.
-  Future<void> init(String directory) async {
-    if (kIsWeb) {
-      await Isar.initialize();
-    }
+  // Lightweight web fallback (sqflite targets Android/iOS/macOS).
+  final List<Habit> _webHabits = [];
+  final List<HabitLog> _webLogs = [];
+  final List<DiaryEntry> _webDiary = [];
+  int _webNextHabitId = 1;
+  int _webNextLogId = 1;
+  int _webNextDiaryId = 1;
 
-    _isar = Isar.open(
-      schemas: [HabitSchema, HabitLogSchema, DiaryEntrySchema],
-      directory: kIsWeb ? Isar.sqliteInMemory : directory,
-      engine: kIsWeb ? IsarEngine.sqlite : IsarEngine.isar,
-      inspector: !kIsWeb,
+  Future<void> init([String directory = '']) async {
+    if (kIsWeb) return;
+
+    final dbFolder = directory.isNotEmpty ? directory : await getDatabasesPath();
+    final dbPath = p.join(dbFolder, _dbName);
+
+    _db = await openDatabase(
+      dbPath,
+      version: _dbVersion,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
+      onCreate: (db, version) async {
+        await db.execute('''
+          CREATE TABLE habits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            subtitle TEXT NOT NULL DEFAULT '',
+            iconCodePoint INTEGER NOT NULL DEFAULT 0,
+            iconFontFamily TEXT NOT NULL DEFAULT 'MaterialIcons',
+            colorHex INTEGER NOT NULL DEFAULT 4284009474,
+            bgColorHex INTEGER NOT NULL DEFAULT 4284000000,
+            isCurrentFocus INTEGER NOT NULL DEFAULT 0,
+            createdAt TEXT NOT NULL DEFAULT '',
+            timeOfDay TEXT NOT NULL DEFAULT 'Anytime',
+            goalType TEXT NOT NULL DEFAULT 'off',
+            goalValue INTEGER NOT NULL DEFAULT 0,
+            scheduleDaysMask INTEGER NOT NULL DEFAULT 127,
+            isArchived INTEGER NOT NULL DEFAULT 0
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE habit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            habitId INTEGER NOT NULL,
+            date TEXT NOT NULL,
+            isCompleted INTEGER NOT NULL DEFAULT 0,
+            progress INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(habitId, date),
+            FOREIGN KEY (habitId) REFERENCES habits(id) ON DELETE CASCADE
+          )
+        ''');
+        await db.execute('CREATE INDEX idx_habit_logs_date ON habit_logs(date)');
+        await db.execute('CREATE INDEX idx_habit_logs_completed ON habit_logs(isCompleted)');
+        await db.execute('CREATE INDEX idx_habit_logs_habit_date ON habit_logs(habitId, date)');
+
+        await db.execute('''
+          CREATE TABLE diary_entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date TEXT NOT NULL,
+            dateLabel TEXT NOT NULL DEFAULT '',
+            emoji TEXT NOT NULL DEFAULT '',
+            emojiColorHex INTEGER NOT NULL DEFAULT 0,
+            moodLevel INTEGER NOT NULL DEFAULT 3,
+            title TEXT NOT NULL DEFAULT '',
+            body TEXT NOT NULL DEFAULT ''
+          )
+        ''');
+        await db.execute('CREATE INDEX idx_diary_entries_date ON diary_entries(date)');
+      },
     );
 
     await _migrateFromSharedPreferences();
   }
 
-  // ─────── Platform-aware write helper ───────
-  Future<void> _write(void Function(Isar isar) operation) async {
-    if (kIsWeb) {
-      _isar.write(operation);
-    } else {
-      await _isar.writeAsync(operation);
+  Database get _database {
+    final db = _db;
+    if (db == null) {
+      throw StateError('DatabaseHelper.init() must be called before querying.');
     }
+    return db;
   }
-
-  // ─────────────────────────── DATA MIGRATION ───────────────────────────
 
   Future<void> _migrateFromSharedPreferences() async {
     final prefs = await SharedPreferences.getInstance();
-    final alreadyMigrated = prefs.getBool(_keyMigrated) ?? false;
-    if (alreadyMigrated) return;
+    if (prefs.getBool(_keyMigrated) ?? false) return;
 
     final oldHabits = prefs.getStringList('habits_list');
     final oldLogs = prefs.getStringList('habit_logs_list');
@@ -58,55 +113,45 @@ class DatabaseHelper implements HabitRepository, DiaryRepository, BackupDataStor
       return;
     }
 
-    await _write((isar) {
-      if (oldHabits != null && oldHabits.isNotEmpty) {
-        for (final jsonStr in oldHabits) {
-          final map = json.decode(jsonStr) as Map<String, dynamic>;
-          final habit = Habit(
-            id: map['id'] as int? ?? isar.habits.autoIncrement(),
-          )
-            ..title = map['title'] as String? ?? ''
-            ..subtitle = map['subtitle'] as String? ?? ''
-            ..iconCodePoint = map['iconCodePoint'] as int? ?? 0
-            ..iconFontFamily = map['iconFontFamily'] as String? ?? 'MaterialIcons'
-            ..colorHex = map['colorHex'] as int? ?? 0
-            ..bgColorHex = map['bgColorHex'] as int? ?? 0
-            ..isCurrentFocus = map['isCurrentFocus'] == 1 || map['isCurrentFocus'] == true
-            ..createdAt = map['createdAt'] as String? ?? '';
-          isar.habits.put(habit);
+    try {
+      await _database.transaction((txn) async {
+        if (oldHabits != null) {
+          for (final jsonStr in oldHabits) {
+            final map = json.decode(jsonStr) as Map<String, dynamic>;
+            final h = Habit.fromMap(map);
+            await txn.insert(
+              'habits',
+              h.toMap(includeId: h.id > 0),
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          }
         }
-      }
-
-      if (oldLogs != null && oldLogs.isNotEmpty) {
-        for (final jsonStr in oldLogs) {
-          final map = json.decode(jsonStr) as Map<String, dynamic>;
-          final log = HabitLog(
-            id: map['id'] as int? ?? isar.habitLogs.autoIncrement(),
-          )
-            ..habitId = map['habitId'] as int? ?? 0
-            ..date = map['date'] as String? ?? ''
-            ..isCompleted = map['isCompleted'] == 1 || map['isCompleted'] == true;
-          isar.habitLogs.put(log);
+        if (oldLogs != null) {
+          for (final jsonStr in oldLogs) {
+            final map = json.decode(jsonStr) as Map<String, dynamic>;
+            final l = HabitLog.fromMap(map);
+            await txn.insert(
+              'habit_logs',
+              l.toMap(includeId: l.id > 0),
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          }
         }
-      }
-
-      if (oldDiary != null && oldDiary.isNotEmpty) {
-        for (final jsonStr in oldDiary) {
-          final map = json.decode(jsonStr) as Map<String, dynamic>;
-          final entry = DiaryEntry(
-            id: map['id'] as int? ?? isar.diaryEntrys.autoIncrement(),
-          )
-            ..date = map['date'] as String? ?? ''
-            ..dateLabel = map['dateLabel'] as String? ?? ''
-            ..emoji = map['emoji'] as String? ?? ''
-            ..emojiColorHex = map['emojiColorHex'] as int? ?? 0
-            ..moodLevel = (map['moodLevel'] as int? ?? 3).clamp(1, 5)
-            ..title = map['title'] as String? ?? ''
-            ..body = map['body'] as String? ?? '';
-          isar.diaryEntrys.put(entry);
+        if (oldDiary != null) {
+          for (final jsonStr in oldDiary) {
+            final map = json.decode(jsonStr) as Map<String, dynamic>;
+            final d = DiaryEntry.fromMap(map);
+            await txn.insert(
+              'diary_entries',
+              d.toMap(includeId: d.id > 0),
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          }
         }
-      }
-    });
+      });
+    } catch (e) {
+      debugPrint('Legacy SharedPreferences migration error: $e');
+    }
 
     await prefs.setBool(_keyMigrated, true);
   }
@@ -115,51 +160,60 @@ class DatabaseHelper implements HabitRepository, DiaryRepository, BackupDataStor
 
   @override
   Future<List<Habit>> readAllHabits() async {
-    return _isar.habits.where().findAll();
+    if (kIsWeb) return List<Habit>.from(_webHabits);
+    final rows = await _database.query('habits', orderBy: 'id ASC');
+    return rows.map(Habit.fromMap).toList();
   }
 
   @override
   Future<Habit> createHabit(Habit habit) async {
-    final newHabit = Habit(id: _isar.habits.autoIncrement())
-      ..title = habit.title
-      ..subtitle = habit.subtitle
-      ..iconCodePoint = habit.iconCodePoint
-      ..iconFontFamily = habit.iconFontFamily
-      ..colorHex = habit.colorHex
-      ..bgColorHex = habit.bgColorHex
-      ..isCurrentFocus = habit.isCurrentFocus
-      ..createdAt = habit.createdAt
-      ..timeOfDay = habit.timeOfDay
-      ..goalType = habit.goalType
-      ..goalValue = habit.goalValue;
-
-    await _write((isar) {
-      isar.habits.put(newHabit);
-    });
-    return newHabit;
+    if (kIsWeb) {
+      final created = habit.copyWith(id: _webNextHabitId++);
+      _webHabits.add(created);
+      return created;
+    }
+    final id = await _database.insert('habits', habit.toMap(includeId: false));
+    return habit.copyWith(id: id);
   }
 
   @override
   Future<void> updateHabit(Habit habit) async {
-    await _write((isar) {
-      isar.habits.put(habit);
-    });
+    if (kIsWeb) {
+      final idx = _webHabits.indexWhere((h) => h.id == habit.id);
+      if (idx >= 0) _webHabits[idx] = habit;
+      return;
+    }
+    await _database.update(
+      'habits',
+      habit.toMap(includeId: false),
+      where: 'id = ?',
+      whereArgs: [habit.id],
+    );
   }
 
-  /// Atomically deletes a habit and cascades deletion to its logs.
   @override
   Future<void> deleteHabit(int id) async {
-    await _write((isar) {
-      isar.habits.delete(id);
-      isar.habitLogs.where().habitIdEqualTo(id).deleteAll();
+    if (kIsWeb) {
+      _webHabits.removeWhere((h) => h.id == id);
+      _webLogs.removeWhere((l) => l.habitId == id);
+      return;
+    }
+    await _database.transaction((txn) async {
+      await txn.delete('habit_logs', where: 'habitId = ?', whereArgs: [id]);
+      await txn.delete('habits', where: 'id = ?', whereArgs: [id]);
     });
   }
 
   @override
   Future<void> deleteAllHabits() async {
-    await _write((isar) {
-      isar.habits.where().deleteAll();
-      isar.habitLogs.where().deleteAll();
+    if (kIsWeb) {
+      _webHabits.clear();
+      _webLogs.clear();
+      return;
+    }
+    await _database.transaction((txn) async {
+      await txn.delete('habit_logs');
+      await txn.delete('habits');
     });
   }
 
@@ -167,42 +221,73 @@ class DatabaseHelper implements HabitRepository, DiaryRepository, BackupDataStor
 
   @override
   Future<List<HabitLog>> getAllCompletedLogs() async {
-    return _isar.habitLogs.where().isCompletedEqualTo(true).findAll();
+    if (kIsWeb) return _webLogs.where((l) => l.isCompleted).toList();
+    final rows = await _database.query(
+      'habit_logs',
+      where: 'isCompleted = ?',
+      whereArgs: [1],
+    );
+    return rows.map(HabitLog.fromMap).toList();
   }
 
   @override
   Future<List<HabitLog>> getAllLogs() async {
-    return _isar.habitLogs.where().findAll();
+    if (kIsWeb) return List<HabitLog>.from(_webLogs);
+    final rows = await _database.query('habit_logs');
+    return rows.map(HabitLog.fromMap).toList();
   }
 
   @override
   Future<List<HabitLog>> getLogsForDate(String date) async {
-    return _isar.habitLogs.where().dateEqualTo(date).findAll();
+    if (kIsWeb) return _webLogs.where((l) => l.date == date).toList();
+    final rows = await _database.query(
+      'habit_logs',
+      where: 'date = ?',
+      whereArgs: [date],
+    );
+    return rows.map(HabitLog.fromMap).toList();
   }
 
   @override
   Future<void> logHabitCompletion(int habitId, String date, bool isCompleted) async {
-    final existing = _isar.habitLogs
-        .where()
-        .habitIdEqualTo(habitId)
-        .dateEqualTo(date)
-        .findFirst();
-
-    await _write((isar) {
-      if (existing != null) {
-        final updated = HabitLog(id: existing.id)
-          ..habitId = habitId
-          ..date = date
-          ..isCompleted = isCompleted
-          ..progress = existing.progress;
-        isar.habitLogs.put(updated);
-      } else {
-        isar.habitLogs.put(
-          HabitLog(id: isar.habitLogs.autoIncrement())
-            ..habitId = habitId
-            ..date = date
-            ..isCompleted = isCompleted,
+    if (kIsWeb) {
+      final idx = _webLogs.indexWhere((l) => l.habitId == habitId && l.date == date);
+      if (idx >= 0) {
+        final prev = _webLogs[idx];
+        _webLogs[idx] = HabitLog(
+          id: prev.id,
+          habitId: habitId,
+          date: date,
+          isCompleted: isCompleted,
+          progress: prev.progress,
         );
+      } else {
+        _webLogs.add(HabitLog(id: _webNextLogId++, habitId: habitId, date: date, isCompleted: isCompleted));
+      }
+      return;
+    }
+
+    await _database.transaction((txn) async {
+      final existing = await txn.query(
+        'habit_logs',
+        where: 'habitId = ? AND date = ?',
+        whereArgs: [habitId, date],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) {
+        await txn.update(
+          'habit_logs',
+          {'isCompleted': isCompleted ? 1 : 0},
+          where: 'id = ?',
+          whereArgs: [existing.first['id']],
+        );
+      } else {
+        await txn.insert('habit_logs', {
+          'habitId': habitId,
+          'date': date,
+          'isCompleted': isCompleted ? 1 : 0,
+          'progress': 0,
+        });
       }
     });
   }
@@ -214,77 +299,115 @@ class DatabaseHelper implements HabitRepository, DiaryRepository, BackupDataStor
     int progress,
     bool isCompleted,
   ) async {
-    final existing = _isar.habitLogs
-        .where()
-        .habitIdEqualTo(habitId)
-        .dateEqualTo(date)
-        .findFirst();
-
-    await _write((isar) {
-      if (existing != null) {
-        final updated = HabitLog(id: existing.id)
-          ..habitId = habitId
-          ..date = date
-          ..isCompleted = isCompleted
-          ..progress = progress;
-        isar.habitLogs.put(updated);
+    if (kIsWeb) {
+      final idx = _webLogs.indexWhere((l) => l.habitId == habitId && l.date == date);
+      if (idx >= 0) {
+        _webLogs[idx] = HabitLog(
+          id: _webLogs[idx].id,
+          habitId: habitId,
+          date: date,
+          isCompleted: isCompleted,
+          progress: progress,
+        );
       } else {
-        isar.habitLogs.put(
-          HabitLog(id: isar.habitLogs.autoIncrement())
-            ..habitId = habitId
-            ..date = date
-            ..isCompleted = isCompleted
-            ..progress = progress,
+        _webLogs.add(
+          HabitLog(
+            id: _webNextLogId++,
+            habitId: habitId,
+            date: date,
+            isCompleted: isCompleted,
+            progress: progress,
+          ),
         );
       }
-    });
+      return;
+    }
+
+    await _database.insert(
+      'habit_logs',
+      {
+        'habitId': habitId,
+        'date': date,
+        'isCompleted': isCompleted ? 1 : 0,
+        'progress': progress,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   // ─────────────────────────── DIARY ENTRIES ───────────────────────────
 
   @override
   Future<List<DiaryEntry>> readAllDiaryEntries() async {
-    final entries = _isar.diaryEntrys.where().findAll();
-    entries.sort((a, b) => b.date.compareTo(a.date));
-    return entries;
+    if (kIsWeb) {
+      final copy = List<DiaryEntry>.from(_webDiary)
+        ..sort((a, b) => b.date.compareTo(a.date));
+      return copy;
+    }
+    final rows = await _database.query('diary_entries', orderBy: 'date DESC, id DESC');
+    return rows.map(DiaryEntry.fromMap).toList();
   }
 
   @override
   Future<DiaryEntry> createDiaryEntry(DiaryEntry entry) async {
-    final newEntry = DiaryEntry(id: _isar.diaryEntrys.autoIncrement())
-      ..date = entry.date
-      ..dateLabel = entry.dateLabel
-      ..emoji = entry.emoji
-      ..emojiColorHex = entry.emojiColorHex
-      ..moodLevel = entry.moodLevel
-      ..title = entry.title
-      ..body = entry.body;
-
-    await _write((isar) {
-      isar.diaryEntrys.put(newEntry);
-    });
-    return newEntry;
+    if (kIsWeb) {
+      final created = DiaryEntry(
+        id: _webNextDiaryId++,
+        date: entry.date,
+        dateLabel: entry.dateLabel,
+        emoji: entry.emoji,
+        emojiColorHex: entry.emojiColorHex,
+        moodLevel: entry.moodLevel,
+        title: entry.title,
+        body: entry.body,
+      );
+      _webDiary.add(created);
+      return created;
+    }
+    final id = await _database.insert('diary_entries', entry.toMap(includeId: false));
+    return DiaryEntry(
+      id: id,
+      date: entry.date,
+      dateLabel: entry.dateLabel,
+      emoji: entry.emoji,
+      emojiColorHex: entry.emojiColorHex,
+      moodLevel: entry.moodLevel,
+      title: entry.title,
+      body: entry.body,
+    );
   }
 
   @override
   Future<void> updateDiaryEntry(DiaryEntry entry) async {
-    await _write((isar) {
-      isar.diaryEntrys.put(entry);
-    });
+    if (kIsWeb) {
+      final idx = _webDiary.indexWhere((d) => d.id == entry.id);
+      if (idx >= 0) _webDiary[idx] = entry;
+      return;
+    }
+    await _database.update(
+      'diary_entries',
+      entry.toMap(includeId: false),
+      where: 'id = ?',
+      whereArgs: [entry.id],
+    );
   }
 
   @override
   Future<void> deleteDiaryEntry(int id) async {
-    await _write((isar) {
-      isar.diaryEntrys.delete(id);
-    });
+    if (kIsWeb) {
+      _webDiary.removeWhere((d) => d.id == id);
+      return;
+    }
+    await _database.delete('diary_entries', where: 'id = ?', whereArgs: [id]);
   }
 
   @override
   Future<void> deleteAllDiaryEntries() async {
-    await _write((isar) {
-      isar.diaryEntrys.where().deleteAll();
-    });
+    if (kIsWeb) {
+      _webDiary.clear();
+      return;
+    }
+    await _database.delete('diary_entries');
   }
 
   // ─────────────────────────── ATOMIC BACKUP RESTORE ───────────────────────────
@@ -295,20 +418,36 @@ class DatabaseHelper implements HabitRepository, DiaryRepository, BackupDataStor
     required List<HabitLog> logs,
     required List<DiaryEntry> diaryEntries,
   }) async {
-    await _write((isar) {
-      isar.habits.where().deleteAll();
-      isar.habitLogs.where().deleteAll();
-      isar.diaryEntrys.where().deleteAll();
+    if (kIsWeb) {
+      _webHabits
+        ..clear()
+        ..addAll(habits);
+      _webLogs
+        ..clear()
+        ..addAll(logs);
+      _webDiary
+        ..clear()
+        ..addAll(diaryEntries);
+      return;
+    }
 
-      if (habits.isNotEmpty) {
-        isar.habits.putAll(habits);
+    await _database.transaction((txn) async {
+      final batch = txn.batch();
+      batch.delete('habit_logs');
+      batch.delete('habits');
+      batch.delete('diary_entries');
+
+      for (final h in habits) {
+        batch.insert('habits', h.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
       }
-      if (logs.isNotEmpty) {
-        isar.habitLogs.putAll(logs);
+      for (final l in logs) {
+        batch.insert('habit_logs', l.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
       }
-      if (diaryEntries.isNotEmpty) {
-        isar.diaryEntrys.putAll(diaryEntries);
+      for (final d in diaryEntries) {
+        batch.insert('diary_entries', d.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
       }
+
+      await batch.commit(noResult: true);
     });
   }
 }

@@ -51,6 +51,13 @@ android {
 
     buildTypes {
         release {
+            // Enable R8 code shrinking + unused resource removal for minimal APK size
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             // Uses android/key.properties when provided (e.g. CI release keystore);
             // falls back to debug keys so local/CI sideloadable APKs build cleanly.
             signingConfig = if (hasReleaseKeystore) {

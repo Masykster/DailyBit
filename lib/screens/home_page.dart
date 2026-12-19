@@ -72,7 +72,7 @@ class _HomePageState extends State<HomePage> {
       controller: _controller,
       screens: _buildScreens(),
       items: _navItems(),
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       navBarStyle: NavBarStyle.style13,
       handleAndroidBackButtonPress: true,
       resizeToAvoidBottomInset: true,

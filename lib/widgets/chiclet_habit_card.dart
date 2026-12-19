@@ -1,13 +1,17 @@
-import 'package:flutter/material.dart';
 import 'package:chiclet/chiclet.dart';
+import 'package:circular_countdown_timer/circular_countdown_timer.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:circular_countdown_timer/circular_countdown_timer.dart';
-import '../../models/habit.dart';
-import '../../providers/habit_provider.dart';
+
+import '../domain/habit_icons.dart';
+import '../models/habit.dart';
+import '../providers/habit_provider.dart';
 import '../screens/views/habit_create_screen.dart';
 
-/// Full-width chiclet-style habit card with trailing goal controls.
+/// Full-width chiclet-style habit card with optional icon, per-habit streak pill,
+/// haptic feedback, and trailing goal controls.
 class ChicletHabitCard extends StatelessWidget {
   final Habit habit;
   final HabitProvider provider;
@@ -25,18 +29,29 @@ class ChicletHabitCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isChecked = provider.isHabitCompletedOnSelectedDate(habit.id);
+    final habitStreak = provider.getHabitStreak(habit.id);
+    final resolvedIcon = resolveHabitIcon(habit.iconCodePoint);
     final fgColor = Color(habit.colorHex);
     final bgColor = Color(habit.bgColorHex);
     final canInteract = !isFuture;
 
     return ChicletAnimatedButton(
       onPressed: canInteract
-          ? (habit.goalType == 'off' || habit.goalType == 'negative' || habit.goalType == 'one_time')
-              ? () { provider.toggleHabitCompletion(habit.id); }
+          ? (habit.goalType == 'off' ||
+                  habit.goalType == 'negative' ||
+                  habit.goalType == 'one_time')
+              ? () {
+                  if (!isChecked) {
+                    HapticFeedback.mediumImpact();
+                  } else {
+                    HapticFeedback.lightImpact();
+                  }
+                  provider.toggleHabitCompletion(habit.id);
+                }
               : () {}
           : null,
       width: double.infinity,
-      height: 110,
+      height: 112,
       buttonHeight: 5,
       borderRadius: 12,
       backgroundColor: fgColor,
@@ -47,35 +62,79 @@ class ChicletHabitCard extends StatelessWidget {
         children: [
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.only(left: 24, right: 16, top: 16, bottom: 16),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
+              padding: const EdgeInsets.only(left: 18, right: 12, top: 14, bottom: 14),
+              child: Row(
                 children: [
-                  Text(
-                    isHero ? 'CURRENT FOCUS' : 'HABIT',
-                    style: GoogleFonts.nunito(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white.withValues(alpha: 0.8),
-                      letterSpacing: 1.2,
+                  if (resolvedIcon != null) ...[
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(resolvedIcon, color: Colors.white, size: 22),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    habit.title,
-                    style: GoogleFonts.fredoka(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    habit.subtitle,
-                    style: GoogleFonts.nunito(
-                      fontSize: 13,
-                      color: Colors.white.withValues(alpha: 0.85),
+                    const SizedBox(width: 12),
+                  ],
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              isHero ? 'CURRENT FOCUS' : 'HABIT',
+                              style: GoogleFonts.nunito(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white.withValues(alpha: 0.82),
+                                letterSpacing: 1.2,
+                              ),
+                            ),
+                            if (habitStreak > 0) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  '🔥 ${habitStreak}d',
+                                  style: GoogleFonts.nunito(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          habit.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.fredoka(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          habit.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.nunito(
+                            fontSize: 12,
+                            color: Colors.white.withValues(alpha: 0.88),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -87,7 +146,7 @@ class ChicletHabitCard extends StatelessWidget {
             color: Colors.black.withValues(alpha: 0.1),
           ),
           Padding(
-            padding: const EdgeInsets.only(left: 16, right: 24),
+            padding: const EdgeInsets.only(left: 12, right: 16),
             child: Row(
               children: [
                 GestureDetector(
@@ -98,18 +157,18 @@ class ChicletHabitCard extends StatelessWidget {
                     );
                   },
                   child: Container(
-                    width: 40,
-                    height: 40,
+                    width: 38,
+                    height: 38,
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.15),
                       shape: BoxShape.circle,
                     ),
                     child: const Center(
-                      child: FaIcon(FontAwesomeIcons.penToSquare, color: Colors.white, size: 16),
+                      child: FaIcon(FontAwesomeIcons.penToSquare, color: Colors.white, size: 15),
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 _TrailingGoalControls(
                   habit: habit,
                   provider: provider,
@@ -169,6 +228,9 @@ class _TrailingGoalControlsState extends State<_TrailingGoalControls> {
     );
 
     final isComplete = latestElapsed >= totalSeconds;
+    if (isComplete) {
+      await HapticFeedback.mediumImpact();
+    }
     await provider.updateHabitProgress(habit.id, latestElapsed, isComplete);
   }
 
@@ -180,16 +242,25 @@ class _TrailingGoalControlsState extends State<_TrailingGoalControls> {
     final fgColor = widget.fgColor;
     final isFuture = widget.isFuture;
 
-    if (habit.goalType == 'off' || habit.goalType == 'negative' || habit.goalType == 'one_time') {
+    if (habit.goalType == 'off' ||
+        habit.goalType == 'negative' ||
+        habit.goalType == 'one_time') {
       return Container(
         width: 42,
         height: 42,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: isChecked ? Colors.white : Colors.white.withValues(alpha: isFuture ? 0.10 : 0.25),
-          border: Border.all(color: Colors.white.withValues(alpha: isFuture ? 0.3 : 1.0), width: 2.5),
+          color: isChecked
+              ? Colors.white
+              : Colors.white.withValues(alpha: isFuture ? 0.10 : 0.25),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: isFuture ? 0.3 : 1.0),
+            width: 2.5,
+          ),
         ),
-        child: isChecked ? Center(child: FaIcon(FontAwesomeIcons.check, size: 20, color: fgColor)) : null,
+        child: isChecked
+            ? Center(child: FaIcon(FontAwesomeIcons.check, size: 20, color: fgColor))
+            : null,
       );
     }
 
@@ -207,28 +278,47 @@ class _TrailingGoalControlsState extends State<_TrailingGoalControls> {
       } else {
         final int m = remainingSeconds ~/ 60;
         final int s = remainingSeconds % 60;
-        display = '$m:${s.toString().padLeft(2, '0')} left';
+        display = '$m:${s.toString().padLeft(2, '0')}';
       }
 
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(display, style: GoogleFonts.nunito(color: Colors.white, fontWeight: FontWeight.bold)),
+          Text(
+            display,
+            style: GoogleFonts.nunito(
+              color: Colors.white,
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+            ),
+          ),
           const SizedBox(width: 8),
-          
           if (!isCompleted)
             GestureDetector(
-              onTap: isFuture ? null : () => _showTimerPopup(context, habit, provider, progressSeconds),
+              onTap: isFuture
+                  ? null
+                  : () {
+                      HapticFeedback.lightImpact();
+                      _showTimerPopup(context, habit, provider, progressSeconds);
+                    },
               child: Container(
                 width: 36,
                 height: 36,
-                decoration: BoxDecoration(color: Colors.white.withValues(alpha: isFuture ? 0.08 : 0.15), shape: BoxShape.circle),
-                child: Center(child: FaIcon(FontAwesomeIcons.play, color: Colors.white.withValues(alpha: isFuture ? 0.3 : 1.0), size: 14)),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: isFuture ? 0.08 : 0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: Center(
+                  child: FaIcon(
+                    FontAwesomeIcons.play,
+                    color: Colors.white.withValues(alpha: isFuture ? 0.3 : 1.0),
+                    size: 14,
+                  ),
+                ),
               ),
             ),
-            
           if (isCompleted) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             _buildCheckCircle(provider, isChecked, fgColor, isFuture),
           ],
         ],
@@ -240,22 +330,46 @@ class _TrailingGoalControlsState extends State<_TrailingGoalControls> {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('$progress / ${habit.goalValue}', style: GoogleFonts.nunito(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
-          const SizedBox(width: 8),
-          GestureDetector(
-            onTap: isFuture ? null : () {
-              int newProgress = progress + 1;
-              if (newProgress > habit.goalValue) newProgress = habit.goalValue;
-              provider.updateHabitProgress(habit.id, newProgress, newProgress >= habit.goalValue);
-            },
-            child: Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(color: Colors.white.withValues(alpha: isFuture ? 0.08 : 0.15), shape: BoxShape.circle),
-              child: Center(child: FaIcon(FontAwesomeIcons.plus, color: Colors.white.withValues(alpha: isFuture ? 0.3 : 1.0), size: 14)),
+          Text(
+            '$progress/${habit.goalValue}',
+            style: GoogleFonts.nunito(
+              color: Colors.white,
+              fontWeight: FontWeight.bold,
+              fontSize: 15,
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
+          GestureDetector(
+            onTap: isFuture
+                ? null
+                : () {
+                    int newProgress = progress + 1;
+                    if (newProgress > habit.goalValue) newProgress = habit.goalValue;
+                    final completed = newProgress >= habit.goalValue;
+                    if (completed) {
+                      HapticFeedback.mediumImpact();
+                    } else {
+                      HapticFeedback.lightImpact();
+                    }
+                    provider.updateHabitProgress(habit.id, newProgress, completed);
+                  },
+            child: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: isFuture ? 0.08 : 0.15),
+                shape: BoxShape.circle,
+              ),
+              child: Center(
+                child: FaIcon(
+                  FontAwesomeIcons.plus,
+                  color: Colors.white.withValues(alpha: isFuture ? 0.3 : 1.0),
+                  size: 13,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
           _buildCheckCircle(provider, isChecked, fgColor, isFuture),
         ],
       );
@@ -264,24 +378,45 @@ class _TrailingGoalControlsState extends State<_TrailingGoalControls> {
     return const SizedBox();
   }
 
-  Widget _buildCheckCircle(HabitProvider provider, bool isChecked, Color fgColor, bool isFuture) {
+  Widget _buildCheckCircle(
+    HabitProvider provider,
+    bool isChecked,
+    Color fgColor,
+    bool isFuture,
+  ) {
     return GestureDetector(
-      onTap: isFuture ? null : () {
-        final newCompleted = !isChecked;
-        final int progressValue = newCompleted 
-            ? (widget.habit.goalType == 'duration' ? widget.habit.goalValue * 60 : widget.habit.goalValue)
-            : 0;
-        provider.updateHabitProgress(widget.habit.id, progressValue, newCompleted);
-      },
+      onTap: isFuture
+          ? null
+          : () {
+              final newCompleted = !isChecked;
+              if (newCompleted) {
+                HapticFeedback.mediumImpact();
+              } else {
+                HapticFeedback.lightImpact();
+              }
+              final int progressValue = newCompleted
+                  ? (widget.habit.goalType == 'duration'
+                      ? widget.habit.goalValue * 60
+                      : widget.habit.goalValue)
+                  : 0;
+              provider.updateHabitProgress(widget.habit.id, progressValue, newCompleted);
+            },
       child: Container(
-        width: 36,
-        height: 36,
+        width: 34,
+        height: 34,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: isChecked ? Colors.white : Colors.white.withValues(alpha: isFuture ? 0.10 : 0.25),
-          border: Border.all(color: Colors.white.withValues(alpha: isFuture ? 0.3 : 1.0), width: 2.5),
+          color: isChecked
+              ? Colors.white
+              : Colors.white.withValues(alpha: isFuture ? 0.10 : 0.25),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: isFuture ? 0.3 : 1.0),
+            width: 2.5,
+          ),
         ),
-        child: isChecked ? Center(child: FaIcon(FontAwesomeIcons.check, size: 16, color: fgColor)) : null,
+        child: isChecked
+            ? Center(child: FaIcon(FontAwesomeIcons.check, size: 15, color: fgColor))
+            : null,
       ),
     );
   }
@@ -314,6 +449,7 @@ class _TimerPopupCardState extends State<_TimerPopupCard> {
   }
 
   void _toggleTimer() {
+    HapticFeedback.lightImpact();
     if (_isPaused) {
       _controller.resume();
     } else {
@@ -325,7 +461,7 @@ class _TimerPopupCardState extends State<_TimerPopupCard> {
   @override
   Widget build(BuildContext context) {
     final fgColor = Color(widget.habit.colorHex);
-    
+
     return Container(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
@@ -337,7 +473,11 @@ class _TimerPopupCardState extends State<_TimerPopupCard> {
         children: [
           Text(
             widget.habit.title,
-            style: GoogleFonts.fredoka(fontSize: 28, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.onSurface),
+            style: GoogleFonts.fredoka(
+              fontSize: 28,
+              fontWeight: FontWeight.bold,
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
           ),
           const SizedBox(height: 4),
           Text(
@@ -345,19 +485,22 @@ class _TimerPopupCardState extends State<_TimerPopupCard> {
             style: GoogleFonts.nunito(fontSize: 16, color: Colors.grey.shade600),
           ),
           const SizedBox(height: 32),
-          
           CircularCountDownTimer(
             controller: _controller,
             width: 180,
             height: 180,
-            duration: widget.habit.goalValue * 60,
+            duration: _totalSeconds,
             initialDuration: widget.initialSecondsElapsed,
             isReverse: true,
             fillColor: fgColor,
-            ringColor: fgColor.withValues(alpha: 0.1),
+            ringColor: fgColor.withValues(alpha: 0.15),
             strokeWidth: 16,
             strokeCap: StrokeCap.round,
-            textStyle: GoogleFonts.nunito(fontSize: 48, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.onSurface),
+            textStyle: GoogleFonts.nunito(
+              fontSize: 48,
+              fontWeight: FontWeight.bold,
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
             autoStart: true,
             onChange: (String time) {
               final parts = time.split(':');
@@ -384,9 +527,7 @@ class _TimerPopupCardState extends State<_TimerPopupCard> {
               if (mounted) Navigator.pop(context);
             },
           ),
-          
           const SizedBox(height: 32),
-          
           InkWell(
             onTap: _toggleTimer,
             child: Container(
@@ -396,7 +537,11 @@ class _TimerPopupCardState extends State<_TimerPopupCard> {
                 color: _isPaused ? fgColor : Colors.orange.shade400,
                 shape: BoxShape.circle,
                 boxShadow: [
-                  BoxShadow(color: (_isPaused ? fgColor : Colors.orange.shade400).withValues(alpha: 0.3), blurRadius: 8, offset: const Offset(0, 4)),
+                  BoxShadow(
+                    color: (_isPaused ? fgColor : Colors.orange.shade400).withValues(alpha: 0.3),
+                    blurRadius: 8,
+                    offset: const Offset(0, 4),
+                  ),
                 ],
               ),
               child: Center(
@@ -411,7 +556,11 @@ class _TimerPopupCardState extends State<_TimerPopupCard> {
           const SizedBox(height: 8),
           Text(
             _isPaused ? 'RESUME' : 'PAUSE',
-            style: GoogleFonts.fredoka(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.grey.shade600),
+            style: GoogleFonts.fredoka(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              color: Colors.grey.shade600,
+            ),
           ),
           const SizedBox(height: 8),
         ],
@@ -419,4 +568,3 @@ class _TimerPopupCardState extends State<_TimerPopupCard> {
     );
   }
 }
-

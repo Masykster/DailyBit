@@ -110,4 +110,36 @@ void main() {
 
     expect(provider.completedMorningHabitsCount, equals(2));
   });
+
+  test('filters habits by scheduleDaysMask and excludes archived habits', () async {
+    // Monday only (bit 0 = 1)
+    await provider.addHabit(
+      Habit(
+        id: 0,
+        title: 'Monday Gym',
+        scheduleDaysMask: 1 << (DateTime.monday - 1),
+        createdAt: '2026-12-01',
+      ),
+    );
+    final monday = DateTime(2026, 12, 14); // Monday
+    final tuesday = DateTime(2026, 12, 15); // Tuesday
+
+    expect(provider.habitsForDate(monday).map((h) => h.title), ['Monday Gym']);
+    expect(provider.habitsForDate(tuesday), isEmpty);
+
+    // Archiving removes from activeHabits & habitsForDate without deleting logs
+    await provider.toggleArchiveHabit(provider.habits.single);
+    expect(provider.activeHabits, isEmpty);
+    expect(provider.archivedHabits, hasLength(1));
+    expect(provider.habitsForDate(monday), isEmpty);
+  });
+
+  test('keeps only one habit pinned as Current Focus', () async {
+    await provider.addHabit(Habit(id: 0, title: 'First', isCurrentFocus: true));
+    await provider.addHabit(Habit(id: 0, title: 'Second', isCurrentFocus: true));
+
+    final focused = provider.habits.where((h) => h.isCurrentFocus).toList();
+    expect(focused, hasLength(1));
+    expect(focused.single.title, equals('Second'));
+  });
 }

@@ -148,6 +148,11 @@ class BackupService {
           timeOfDay: _asString(item['timeOfDay'], fallback: 'Anytime'),
           goalType: _asString(item['goalType'], fallback: 'off'),
           goalValue: _asInt(item['goalValue']).clamp(0, 1000000),
+          scheduleDaysMask: _asInt(
+            item['scheduleDaysMask'],
+            fallback: Habit.allDaysMask,
+          ),
+          isArchived: _asBool(item['isArchived']),
         ),
       );
     }
@@ -231,6 +236,8 @@ class BackupService {
         'timeOfDay': h.timeOfDay,
         'goalType': h.goalType,
         'goalValue': h.goalValue,
+        'scheduleDaysMask': h.scheduleDaysMask,
+        'isArchived': h.isArchived,
       };
 
   Map<String, Object?> _logToJson(HabitLog l) => <String, Object?>{

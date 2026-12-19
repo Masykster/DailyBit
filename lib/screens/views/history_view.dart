@@ -1,40 +1,16 @@
-import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:flutter_animate/flutter_animate.dart';
-import 'package:intl/intl.dart';
 import 'package:cupertino_calendar_picker/cupertino_calendar_picker.dart';
-import '../../providers/habit_provider.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+
+import '../../domain/habit_analytics.dart';
 import '../../models/habit.dart';
+import '../../providers/diary_provider.dart';
+import '../../providers/habit_provider.dart';
+import '../../utils/app_toast.dart';
 import '../../widgets/chiclet_habit_card.dart';
-
-// ─────────────────────────────────────────────────────────
-//  ACHIEVEMENT DATA MODEL
-// ─────────────────────────────────────────────────────────
-
-class _Achievement {
-  final String title;
-  final String description;
-  final String emoji;
-  final int level;
-  final bool claimed;
-  final double progress; // 0.0 - 1.0
-  final String? progressLabel;
-
-  const _Achievement({
-    required this.title,
-    required this.description,
-    required this.emoji,
-    required this.level,
-    required this.claimed,
-    required this.progress,
-    this.progressLabel,
-  });
-}
-
-// ─────────────────────────────────────────────────────────
-//  HISTORY VIEW
-// ─────────────────────────────────────────────────────────
 
 class HistoryView extends StatefulWidget {
   const HistoryView({super.key});
@@ -59,79 +35,38 @@ class _HistoryViewState extends State<HistoryView>
     super.dispose();
   }
 
-  // ─── ACHIEVEMENTS DATA ───
-  List<_Achievement> _buildAchievements(HabitProvider provider) {
-    final streak = provider.currentStreak;
-    final finished = provider.totalHabitsFinished;
-    final morningFinished = provider.completedMorningHabitsCount;
-    final habitsCount = provider.habits.length;
-
-    return [
-      _Achievement(
-        title: 'Wildfire',
-        description: 'Reach a 30 day streak',
-        emoji: '🔥',
-        level: 4,
-        claimed: streak >= 30,
-        progress: (streak / 30).clamp(0.0, 1.0),
-        progressLabel: '$streak / 30',
-      ),
-      _Achievement(
-        title: 'Early Bird',
-        description: 'Complete 5 morning habits',
-        emoji: '🌅',
-        level: 1,
-        claimed: morningFinished >= 5,
-        progress: (morningFinished / 5).clamp(0.0, 1.0),
-        progressLabel: '$morningFinished / 5',
-      ),
-      _Achievement(
-        title: 'Scholar',
-        description: 'Log habits for 10 days total',
-        emoji: '📚',
-        level: 2,
-        claimed: finished >= 10,
-        progress: (finished / 10).clamp(0.0, 1.0),
-        progressLabel: '$finished / 10',
-      ),
-      _Achievement(
-        title: 'Legendary',
-        description: 'Unlock 50 habits',
-        emoji: '🏆',
-        level: 5,
-        claimed: habitsCount >= 50,
-        progress: (habitsCount / 50).clamp(0.0, 1.0),
-        progressLabel: '$habitsCount / 50',
-      ),
-    ];
-  }
-
-  // ─────────────────────────────────────────────────────────
-  //  BUILD
-  // ─────────────────────────────────────────────────────────
-
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<HabitProvider>();
+    final habitProvider = context.watch<HabitProvider>();
+    final diaryProvider = context.watch<DiaryProvider>();
 
-    if (provider.isLoading) {
+    if (habitProvider.isLoading) {
       return const Center(
         child: CircularProgressIndicator(color: Color(0xFF58CC02)),
       );
     }
 
+    final achievements = HabitAnalytics.computeAchievements(
+      habits: habitProvider.habits,
+      completedLogs: habitProvider.allCompletedLogs,
+      diaryEntries: diaryProvider.diaryEntries,
+      currentStreak: habitProvider.currentStreak,
+      bestStreak: habitProvider.longestStreak,
+    );
+
     return Column(
       children: [
-        // ─── TAB BAR ───
         _buildTabBar(),
-        // ─── TAB CONTENT ───
         Expanded(
           child: TabBarView(
             controller: _tabController,
             children: [
-              _CalendarTab(provider: provider),
-              _AllHabitsTab(provider: provider),
-              _AchievementsTab(achievements: _buildAchievements(provider)),
+              _InsightsCalendarTab(
+                habitProvider: habitProvider,
+                diaryProvider: diaryProvider,
+              ),
+              _AllHabitsTab(provider: habitProvider),
+              _AchievementsTab(achievements: achievements),
             ],
           ),
         ),
@@ -145,19 +80,13 @@ class _HistoryViewState extends State<HistoryView>
       child: TabBar(
         controller: _tabController,
         labelColor: const Color(0xFF58A700),
-        unselectedLabelColor: Colors.grey.shade500,
+        unselectedLabelColor: Theme.of(context).colorScheme.onSurfaceVariant,
         indicatorColor: const Color(0xFF58CC02),
         indicatorWeight: 3,
-        labelStyle: GoogleFonts.nunito(
-          fontWeight: FontWeight.w800,
-          fontSize: 13,
-        ),
-        unselectedLabelStyle: GoogleFonts.nunito(
-          fontWeight: FontWeight.w600,
-          fontSize: 13,
-        ),
+        labelStyle: GoogleFonts.nunito(fontWeight: FontWeight.w800, fontSize: 13),
+        unselectedLabelStyle: GoogleFonts.nunito(fontWeight: FontWeight.w600, fontSize: 13),
         tabs: const [
-          Tab(text: 'Calendar'),
+          Tab(text: 'Insights'),
           Tab(text: 'All Habits'),
           Tab(text: 'Achievements'),
         ],
@@ -167,25 +96,29 @@ class _HistoryViewState extends State<HistoryView>
 }
 
 // ─────────────────────────────────────────────────────────
-//  TAB 1: CALENDAR
+//  TAB 1: INSIGHTS + HEATMAP + CALENDAR
 // ─────────────────────────────────────────────────────────
 
-class _CalendarTab extends StatefulWidget {
-  final HabitProvider provider;
+class _InsightsCalendarTab extends StatefulWidget {
+  const _InsightsCalendarTab({
+    required this.habitProvider,
+    required this.diaryProvider,
+  });
 
-  const _CalendarTab({required this.provider});
+  final HabitProvider habitProvider;
+  final DiaryProvider diaryProvider;
 
   @override
-  State<_CalendarTab> createState() => _CalendarTabState();
+  State<_InsightsCalendarTab> createState() => _InsightsCalendarTabState();
 }
 
-class _CalendarTabState extends State<_CalendarTab> {
+class _InsightsCalendarTabState extends State<_InsightsCalendarTab> {
   DateTime? _selectedPickerDate;
 
   List<Habit> _habitsCompletedOn(DateTime date) {
     final dateStr = DateFormat('yyyy-MM-dd').format(date);
-    return widget.provider.habits.where((h) {
-      return widget.provider.allCompletedLogs.any(
+    return widget.habitProvider.habits.where((h) {
+      return widget.habitProvider.allCompletedLogs.any(
         (log) => log.habitId == h.id && log.date == dateStr && log.isCompleted,
       );
     }).toList();
@@ -193,10 +126,23 @@ class _CalendarTabState extends State<_CalendarTab> {
 
   @override
   Widget build(BuildContext context) {
-    final streak = widget.provider.currentStreak;
-    final finished = widget.provider.totalHabitsFinished;
-
+    final hp = widget.habitProvider;
+    final dp = widget.diaryProvider;
+    final cs = Theme.of(context).colorScheme;
     final now = DateTime.now();
+
+    final heatmap = HabitAnalytics.buildHeatmap(
+      habits: hp.habits,
+      completedLogs: hp.allCompletedLogs,
+      weeks: 12,
+      now: now,
+    );
+    final weekly = HabitAnalytics.weeklyCompletions(hp.allCompletedLogs, now: now);
+    final correlation = HabitAnalytics.moodHabitCorrelation(
+      habits: hp.habits,
+      completedLogs: hp.allCompletedLogs,
+      diaryEntries: dp.diaryEntries,
+    );
     final pickedHabits = _selectedPickerDate != null
         ? _habitsCompletedOn(_selectedPickerDate!)
         : <Habit>[];
@@ -208,50 +154,60 @@ class _CalendarTabState extends State<_CalendarTab> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SizedBox(height: 16),
-          // ─── STATS ROW ───
+
+          // ─── STATS ROW (Current Streak / Best Streak / Finished) ───
           IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: _StatCard(
-                    topLabel: 'CURRENT STREAK',
-                    value: '$streak',
-                    unit: 'Days',
+                  child: _MiniStatCard(
+                    label: 'STREAK',
+                    value: '${hp.currentStreak}d',
                     icon: Icons.local_fire_department_rounded,
-                    iconColor: const Color.fromARGB(255, 226, 52, 9),
-                    faded: false,
+                    color: const Color(0xFFE23409),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
-                  child: _StatCard(
-                    topLabel: 'HABITS FINISHED',
-                    value: '$finished',
-                    unit: 'Habits',
+                  child: _MiniStatCard(
+                    label: 'BEST',
+                    value: '${hp.longestStreak}d',
+                    icon: Icons.emoji_events_rounded,
+                    color: const Color(0xFFFFA000),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _MiniStatCard(
+                    label: 'DONE',
+                    value: '${hp.totalHabitsFinished}',
                     icon: Icons.check_circle_rounded,
-                    iconColor: const Color.fromARGB(255, 71, 119, 33),
-                    faded: true,
+                    color: const Color(0xFF58CC02),
                   ),
                 ),
               ],
             ),
-          ).animate().fade(duration: 350.ms).slideY(begin: 0.1),
+          ).animate().fade(duration: 300.ms).slideY(begin: 0.08),
+          const SizedBox(height: 16),
+
+          // ─── 12-WEEK CONSISTENCY HEATMAP ───
+          _ConsistencyHeatmapCard(cells: heatmap),
+          const SizedBox(height: 16),
+
+          // ─── WEEKLY BARS + MOOD CORRELATION ───
+          _WeeklyBarsCard(stats: weekly),
+          const SizedBox(height: 16),
+          _MoodCorrelationCard(insight: correlation),
           const SizedBox(height: 16),
 
           // ─── EMBEDDED CUPERTINO CALENDAR ───
           Container(
             width: double.infinity,
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
+              color: cs.surface,
               borderRadius: BorderRadius.circular(22),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
-              ],
+              border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
             ),
             child: CupertinoCalendar(
               minimumDateTime: DateTime(now.year - 2),
@@ -259,14 +215,11 @@ class _CalendarTabState extends State<_CalendarTab> {
               initialDateTime: _selectedPickerDate ?? now,
               currentDateTime: now,
               mode: CupertinoCalendarMode.date,
-              onDateTimeChanged: (date) {
-                setState(() => _selectedPickerDate = date);
-              },
+              onDateTimeChanged: (date) => setState(() => _selectedPickerDate = date),
             ),
-          ).animate().fade(duration: 350.ms, delay: 50.ms).slideY(begin: 0.1),
+          ),
           const SizedBox(height: 16),
 
-          // ─── PICKED DATE COMPLETED HABITS ───
           if (_selectedPickerDate != null) ...[
             Text(
               pickedHabits.isEmpty
@@ -275,20 +228,512 @@ class _CalendarTabState extends State<_CalendarTab> {
               style: GoogleFonts.nunito(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: Colors.grey.shade500,
+                color: cs.onSurfaceVariant,
                 letterSpacing: 0.5,
               ),
-            ).animate().fade(duration: 250.ms),
+            ),
             const SizedBox(height: 12),
             ...pickedHabits.map(
               (h) => Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: ChicletHabitCard(habit: h, provider: widget.provider, isFuture: true),
+                child: ChicletHabitCard(habit: h, provider: hp, isFuture: true),
               ),
             ),
-            const SizedBox(height: 12),
           ],
+          const SizedBox(height: 100),
+        ],
+      ),
+    );
+  }
+}
 
+class _MiniStatCard extends StatelessWidget {
+  const _MiniStatCard({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: GoogleFonts.nunito(
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              color: cs.onSurfaceVariant,
+              letterSpacing: 0.8,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Icon(icon, color: color, size: 18),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.fredoka(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ConsistencyHeatmapCard extends StatelessWidget {
+  const _ConsistencyHeatmapCard({required this.cells});
+
+  final List<HeatmapCell> cells;
+
+  Color _colorForIntensity(BuildContext context, int intensity) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    switch (intensity) {
+      case 1:
+        return const Color(0xFF58CC02).withValues(alpha: 0.28);
+      case 2:
+        return const Color(0xFF58CC02).withValues(alpha: 0.52);
+      case 3:
+        return const Color(0xFF58CC02).withValues(alpha: 0.78);
+      case 4:
+        return const Color(0xFF58CC02);
+      default:
+        return isDark ? Colors.white10 : Colors.grey.shade200;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final weeks = (cells.length / 7).ceil();
+    final dateFmt = DateFormat('MMM d');
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '12-Week Consistency',
+                style: GoogleFonts.fredoka(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: cs.onSurface,
+                ),
+              ),
+              Row(
+                children: [
+                  Text('Less', style: GoogleFonts.nunito(fontSize: 10, color: cs.onSurfaceVariant)),
+                  const SizedBox(width: 4),
+                  for (var lvl = 0; lvl <= 4; lvl++)
+                    Container(
+                      width: 10,
+                      height: 10,
+                      margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                      decoration: BoxDecoration(
+                        color: _colorForIntensity(context, lvl),
+                        borderRadius: BorderRadius.circular(2.5),
+                      ),
+                    ),
+                  const SizedBox(width: 4),
+                  Text('More', style: GoogleFonts.nunito(fontSize: 10, color: cs.onSurfaceVariant)),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            reverse: true,
+            child: Row(
+              children: List.generate(weeks, (w) {
+                return Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Column(
+                    children: List.generate(7, (d) {
+                      final idx = w * 7 + d;
+                      if (idx >= cells.length) return const SizedBox(width: 18, height: 18);
+                      final cell = cells[idx];
+                      return Tooltip(
+                        message: '${dateFmt.format(cell.date)}: ${cell.completedCount} completed',
+                        child: Container(
+                          width: 18,
+                          height: 18,
+                          margin: const EdgeInsets.only(bottom: 4),
+                          decoration: BoxDecoration(
+                            color: _colorForIntensity(context, cell.intensity),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                );
+              }),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WeeklyBarsCard extends StatelessWidget {
+  const _WeeklyBarsCard({required this.stats});
+
+  final List<WeeklyDayStat> stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final maxCount = stats.fold<int>(
+      1,
+      (max, item) => item.completedCount > max ? item.completedCount : max,
+    );
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Last 7 Days',
+            style: GoogleFonts.fredoka(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: cs.onSurface,
+            ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 92,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: stats.map((day) {
+                final frac = day.completedCount / maxCount;
+                return Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Text(
+                        '${day.completedCount}',
+                        style: GoogleFonts.nunito(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 300),
+                        width: 20,
+                        height: (frac * 48).clamp(4.0, 48.0),
+                        decoration: BoxDecoration(
+                          color: day.completedCount > 0
+                              ? const Color(0xFF58CC02)
+                              : cs.outlineVariant.withValues(alpha: 0.4),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        day.label,
+                        style: GoogleFonts.fredoka(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MoodCorrelationCard extends StatelessWidget {
+  const _MoodCorrelationCard({required this.insight});
+
+  final MoodCorrelationInsight insight;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.auto_graph_rounded, color: Color(0xFF1CB0F6), size: 20),
+              const SizedBox(width: 8),
+              Text(
+                'Habit × Mood Insight',
+                style: GoogleFonts.fredoka(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: cs.onSurface,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (!insight.hasEnoughData)
+            Text(
+              'Log habits and write at least 2 diary entries on different days to unlock your personal mood correlation.',
+              style: GoogleFonts.nunito(fontSize: 13, color: cs.onSurfaceVariant, height: 1.4),
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: _CorrelationChip(
+                    label: 'High-Habit Days',
+                    score: insight.highHabitAvgMood!.toStringAsFixed(1),
+                    accent: const Color(0xFF58CC02),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _CorrelationChip(
+                    label: 'Low-Habit Days',
+                    score: insight.lowHabitAvgMood!.toStringAsFixed(1),
+                    accent: const Color(0xFFFF9600),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CorrelationChip extends StatelessWidget {
+  const _CorrelationChip({
+    required this.label,
+    required this.score,
+    required this.accent,
+  });
+
+  final String label;
+  final String score;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: GoogleFonts.nunito(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '$score / 5.0',
+            style: GoogleFonts.fredoka(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: accent,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────
+//  TAB 2: ALL HABITS (+ ARCHIVED)
+// ─────────────────────────────────────────────────────────
+
+class _AllHabitsTab extends StatelessWidget {
+  final HabitProvider provider;
+
+  const _AllHabitsTab({required this.provider});
+
+  static const _categories = ['ANYTIME', 'MORNING', 'AFTERNOON', 'EVENING'];
+
+  @override
+  Widget build(BuildContext context) {
+    final activeHabits = provider.activeHabits;
+    final archivedHabits = provider.archivedHabits;
+    final cs = Theme.of(context).colorScheme;
+
+    if (activeHabits.isEmpty && archivedHabits.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.checklist_rounded, size: 64, color: cs.outlineVariant),
+            const SizedBox(height: 16),
+            Text(
+              'No habits yet',
+              style: GoogleFonts.fredoka(fontSize: 18, color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Add habits from the Today tab',
+              style: GoogleFonts.nunito(fontSize: 13, color: cs.onSurfaceVariant),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final grouped = <String, List<Habit>>{
+      for (final cat in _categories) cat: [],
+    };
+    for (final habit in activeHabits) {
+      final raw = habit.timeOfDay.toUpperCase();
+      final cat = _categories.contains(raw) ? raw : 'ANYTIME';
+      grouped[cat]!.add(habit);
+    }
+
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 16),
+          ...grouped.entries.expand((e) {
+            if (e.value.isEmpty) return <Widget>[];
+            return [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10, top: 4),
+                child: Text(
+                  e.key,
+                  style: GoogleFonts.nunito(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: cs.onSurfaceVariant,
+                    letterSpacing: 1.2,
+                  ),
+                ),
+              ),
+              ...e.value.map(
+                (habit) => Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: ChicletHabitCard(habit: habit, provider: provider, isFuture: true),
+                ),
+              ),
+            ];
+          }),
+          if (archivedHabits.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              'ARCHIVED (${archivedHabits.length})',
+              style: GoogleFonts.nunito(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: Colors.orange.shade700,
+                letterSpacing: 1.2,
+              ),
+            ),
+            const SizedBox(height: 10),
+            ...archivedHabits.map(
+              (habit) => Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(
+                  color: cs.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: cs.outlineVariant),
+                ),
+                child: ListTile(
+                  title: Text(
+                    habit.title,
+                    style: GoogleFonts.fredoka(
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                  subtitle: Text(
+                    habit.subtitle,
+                    style: GoogleFonts.nunito(fontSize: 12, color: cs.onSurfaceVariant),
+                  ),
+                  trailing: TextButton(
+                    onPressed: () {
+                      provider.toggleArchiveHabit(habit);
+                      AppToast.success(context, '"${habit.title}" dipulihkan!');
+                    },
+                    child: Text(
+                      'RESTORE',
+                      style: GoogleFonts.fredoka(
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF58CC02),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 100),
         ],
       ),
@@ -297,110 +742,11 @@ class _CalendarTabState extends State<_CalendarTab> {
 }
 
 // ─────────────────────────────────────────────────────────
-//  TAB 2: ALL HABITS
-// ─────────────────────────────────────────────────────────
-
-class _AllHabitsTab extends StatelessWidget {
-  final HabitProvider provider;
-
-  const _AllHabitsTab({required this.provider});
-
-  // Assign a time-of-day category based on index (demo)
-  static const _categories = ['ANYTIME', 'MORNING', 'AFTERNOON', 'EVENING'];
-
-  @override
-  Widget build(BuildContext context) {
-    final habits = provider.habits;
-
-    if (habits.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.checklist_rounded,
-              size: 64,
-              color: Color(0xFFCCCCCC),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'No habits yet',
-              style: GoogleFonts.fredoka(
-                fontSize: 18,
-                color: Colors.grey.shade500,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Add habits from the Today tab',
-              style: GoogleFonts.nunito(
-                fontSize: 13,
-                color: Colors.grey.shade400,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    // Group habits by their actual timeOfDay category
-    final grouped = <String, List<Habit>>{
-      for (final cat in _categories) cat: [],
-    };
-    for (final habit in habits) {
-      final raw = habit.timeOfDay.toUpperCase();
-      final cat = _categories.contains(raw) ? raw : 'ANYTIME';
-      grouped[cat]!.add(habit);
-    }
-
-    return Stack(
-      children: [
-        SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 16),
-              ...grouped.entries.expand((e) {
-                if (e.value.isEmpty) return <Widget>[];
-                return [
-                  // Category label
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10, top: 4),
-                    child: Text(
-                      e.key,
-                      style: GoogleFonts.nunito(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.grey.shade500,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                  ),
-                  ...e.value.map(
-                    (habit) => Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: ChicletHabitCard(habit: habit, provider: provider, isFuture: true),
-                    ),
-                  ),
-                ];
-              }),
-              const SizedBox(height: 100),
-            ],
-          ).animate().fade(duration: 350.ms).slideY(begin: 0.05),
-        ),
-      ],
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────
-//  TAB 3: ACHIEVEMENTS
+//  TAB 3: ACHIEVEMENTS (8 DYNAMIC BADGES)
 // ─────────────────────────────────────────────────────────
 
 class _AchievementsTab extends StatelessWidget {
-  final List<_Achievement> achievements;
+  final List<AchievementProgress> achievements;
 
   const _AchievementsTab({required this.achievements});
 
@@ -416,13 +762,8 @@ class _AchievementsTab extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SizedBox(height: 16),
-          // Hero progress card
-          _AchievementHeroCard(
-            done: done,
-            total: total,
-          ).animate().fade(duration: 350.ms).slideY(begin: 0.1),
+          _AchievementHeroCard(done: done, total: total),
           const SizedBox(height: 20),
-          // Achievement grid
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -431,12 +772,9 @@ class _AchievementsTab extends StatelessWidget {
               crossAxisCount: 2,
               crossAxisSpacing: 14,
               mainAxisSpacing: 14,
-              childAspectRatio: 0.75,
+              childAspectRatio: 0.74,
             ),
-            itemBuilder: (context, i) => _AchievementCard(a: achievements[i])
-                .animate(delay: (50 * i).ms)
-                .fade(duration: 350.ms)
-                .slideY(begin: 0.1),
+            itemBuilder: (context, i) => _AchievementCard(a: achievements[i]),
           ),
           const SizedBox(height: 100),
         ],
@@ -445,107 +783,6 @@ class _AchievementsTab extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────
-//  SHARED WIDGETS
-// ─────────────────────────────────────────────────────────
-
-class _StatCard extends StatelessWidget {
-  final String topLabel;
-  final String value;
-  final String? unit;
-  final IconData icon;
-  final Color iconColor;
-  final bool faded;
-
-  const _StatCard({
-    required this.topLabel,
-    required this.value,
-    this.unit,
-    required this.icon,
-    required this.iconColor,
-    required this.faded,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          // Faded background icon
-          if (faded)
-            Positioned(
-              bottom: -8,
-              right: -8,
-              child: Icon(icon, size: 72, color: Colors.grey.shade100),
-            ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                topLabel,
-                style: GoogleFonts.nunito(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.grey.shade500,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Icon(icon, color: iconColor, size: 22),
-                  const SizedBox(width: 6),
-                  Text(
-                    value,
-                    style: GoogleFonts.fredoka(
-                      fontSize: 36,
-                      fontWeight: FontWeight.w900,
-                      color: Theme.of(context).colorScheme.onSurface,
-                      height: 1.15,
-                    ),
-                  ),
-                ],
-              ),
-              if (unit != null) ...[
-                Text(
-                  unit!,
-                  style: GoogleFonts.fredoka(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─── CALENDAR CARD ───
-
-
-
-
-
-
-// ─── ACHIEVEMENT HERO CARD ───
-
 class _AchievementHeroCard extends StatelessWidget {
   final int done;
   final int total;
@@ -553,16 +790,14 @@ class _AchievementHeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final pct = total > 0 ? done / total : 0.0;
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFE8F5E9), Color(0xFFDCEDC8)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: const Color(0xFF58CC02).withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFF58CC02).withValues(alpha: 0.3)),
       ),
       child: Row(
         children: [
@@ -575,7 +810,7 @@ class _AchievementHeroCard extends StatelessWidget {
                   style: GoogleFonts.fredoka(
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
-                    color: Theme.of(context).colorScheme.onSurface,
+                    color: cs.onSurface,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -584,7 +819,7 @@ class _AchievementHeroCard extends StatelessWidget {
                   style: GoogleFonts.nunito(
                     fontSize: 10,
                     fontWeight: FontWeight.w800,
-                    color: Colors.grey.shade600,
+                    color: cs.onSurfaceVariant,
                     letterSpacing: 1,
                   ),
                 ),
@@ -602,7 +837,7 @@ class _AchievementHeroCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                   child: LinearProgressIndicator(
                     value: pct,
-                    backgroundColor: Colors.grey.shade300,
+                    backgroundColor: cs.outlineVariant,
                     valueColor: const AlwaysStoppedAnimation(Color(0xFF58CC02)),
                     minHeight: 8,
                   ),
@@ -610,13 +845,9 @@ class _AchievementHeroCard extends StatelessWidget {
                 const SizedBox(height: 10),
                 Text(
                   pct >= 0.5
-                      ? "You're halfway to becoming a Master Habit Binder!"
+                      ? "You're halfway to becoming a Master Habit Builder!"
                       : 'Keep going — every habit counts!',
-                  style: GoogleFonts.nunito(
-                    fontSize: 12,
-                    color: Colors.grey.shade700,
-                    height: 1.4,
-                  ),
+                  style: GoogleFonts.nunito(fontSize: 12, color: cs.onSurfaceVariant, height: 1.4),
                 ),
               ],
             ),
@@ -639,64 +870,48 @@ class _AchievementHeroCard extends StatelessWidget {
   }
 }
 
-// ─── ACHIEVEMENT CARD ───
-
 class _AchievementCard extends StatelessWidget {
-  final _Achievement a;
+  final AchievementProgress a;
   const _AchievementCard({required this.a});
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final locked = !a.claimed && (a.progress == 0.0);
 
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: cs.surface,
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            // Badge area
             Stack(
               alignment: Alignment.bottomLeft,
               children: [
                 Container(
                   width: double.infinity,
-                  height: 90,
+                  height: 82,
                   decoration: BoxDecoration(
                     color: locked
-                        ? Colors.grey.shade200
-                        : const Color(0xFFE8F5E9),
+                        ? cs.outlineVariant.withValues(alpha: 0.35)
+                        : const Color(0xFF58CC02).withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Center(
                     child: locked
-                        ? Icon(
-                            Icons.lock_outline,
-                            size: 40,
-                            color: Colors.grey.shade400,
-                          )
-                        : Text(a.emoji, style: const TextStyle(fontSize: 44)),
+                        ? Icon(Icons.lock_outline, size: 36, color: cs.onSurfaceVariant)
+                        : Text(a.emoji, style: const TextStyle(fontSize: 40)),
                   ),
                 ),
-                // Level badge
                 if (!locked)
                   Container(
                     margin: const EdgeInsets.all(4),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 2,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                     decoration: BoxDecoration(
                       color: Colors.orange,
                       borderRadius: BorderRadius.circular(8),
@@ -715,116 +930,57 @@ class _AchievementCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               a.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: GoogleFonts.fredoka(
-                fontSize: 16,
+                fontSize: 15,
                 fontWeight: FontWeight.w800,
-                color: locked ? Colors.grey.shade400 : Theme.of(context).colorScheme.onSurface,
+                color: locked ? cs.onSurfaceVariant : cs.onSurface,
               ),
               textAlign: TextAlign.center,
             ),
-
             Text(
               a.description,
-              style: GoogleFonts.nunito(
-                fontSize: 10,
-                color: Colors.grey.shade500,
-                height: 1.3,
-              ),
+              style: GoogleFonts.nunito(fontSize: 10, color: cs.onSurfaceVariant, height: 1.3),
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
             const Spacer(),
-            // Progress bar (locked) or button (claimed/in-progress)
-            if (locked && a.progressLabel != null) ...[
+            if (a.claimed)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF58CC02),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  'UNLOCKED',
+                  style: GoogleFonts.nunito(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              )
+            else ...[
               ClipRRect(
                 borderRadius: BorderRadius.circular(6),
                 child: LinearProgressIndicator(
                   value: a.progress,
-                  backgroundColor: Colors.grey.shade200,
+                  backgroundColor: cs.outlineVariant.withValues(alpha: 0.4),
                   valueColor: const AlwaysStoppedAnimation(Color(0xFF42A5F5)),
                   minHeight: 5,
                 ),
               ),
               const SizedBox(height: 4),
               Text(
-                a.progressLabel!,
-                style: GoogleFonts.nunito(
-                  fontSize: 10,
-                  color: Colors.grey.shade500,
-                ),
+                a.progressLabel,
+                style: GoogleFonts.nunito(fontSize: 10, color: cs.onSurfaceVariant),
               ),
-            ] else if (a.claimed)
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () {},
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF58CC02),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    elevation: 0,
-                  ),
-                  child: Text(
-                    'CLAIMED',
-                    style: GoogleFonts.nunito(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              )
-            else
-              SizedBox(
-                width: double.infinity,
-                child: Column(
-                  children: [
-                    ElevatedButton(
-                      onPressed: () {},
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.grey.shade300,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        elevation: 0,
-                      ),
-                      child: Text(
-                        'IN PROGRESS',
-                        style: GoogleFonts.nunito(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.grey.shade600,
-                        ),
-                      ),
-                    ),
-                    if (a.progressLabel != null) ...[
-                      const SizedBox(height: 3),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: LinearProgressIndicator(
-                          value: a.progress,
-                          backgroundColor: Colors.grey.shade200,
-                          valueColor: const AlwaysStoppedAnimation(
-                            Color(0xFF42A5F5),
-                          ),
-                          minHeight: 4,
-                        ),
-                      ),
-                      Text(
-                        a.progressLabel!,
-                        style: GoogleFonts.nunito(
-                          fontSize: 9,
-                          color: Colors.grey.shade400,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+            ],
           ],
         ),
       ),

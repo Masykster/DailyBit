@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../domain/habit_analytics.dart';
 import '../domain/repositories.dart';
 import '../models/habit.dart';
 import '../models/habit_log.dart';
@@ -27,6 +28,10 @@ class HabitProvider with ChangeNotifier {
   DateTime _selectedDate = DateTime.now();
 
   List<Habit> get habits => UnmodifiableListView(_habits);
+  List<Habit> get activeHabits =>
+      UnmodifiableListView(_habits.where((h) => !h.isArchived));
+  List<Habit> get archivedHabits =>
+      UnmodifiableListView(_habits.where((h) => h.isArchived));
   DateTime get selectedDate => _selectedDate;
   List<HabitLog> get allCompletedLogs => UnmodifiableListView(_allCompletedLogs);
 
@@ -47,7 +52,7 @@ class HabitProvider with ChangeNotifier {
     }
   }
 
-  // ─────────────────────────── DATES ───────────────────────────
+  // ─────────────────────────── DATES & SCHEDULE FILTER ───────────────────────────
 
   Future<void> setSelectedDate(DateTime date) async {
     if (_isChangingDate) return;
@@ -63,20 +68,85 @@ class HabitProvider with ChangeNotifier {
 
   String get selectedDateStr => DateFormat('yyyy-MM-dd').format(_selectedDate);
 
+  /// Active habits scheduled to appear on [date].
+  List<Habit> habitsForDate(DateTime date) {
+    final formatted = DateFormat('MMM d, yyyy').format(date);
+    final norm = DateTime(date.year, date.month, date.day);
+
+    return _habits.where((h) {
+      if (h.isArchived) return false;
+      if (h.goalType == 'one_time') {
+        return h.timeOfDay == formatted;
+      }
+      if (!h.isScheduledForWeekday(date.weekday)) {
+        return false;
+      }
+      if (h.createdAt.isNotEmpty) {
+        final created = DateTime.tryParse(h.createdAt);
+        if (created != null) {
+          final createdNorm = DateTime(created.year, created.month, created.day);
+          if (norm.isBefore(createdNorm)) return false;
+        }
+      }
+      return true;
+    }).toList();
+  }
+
+  /// Daily progress summary for the currently selected date.
+  ({int completed, int total, double ratio}) get selectedDateProgress {
+    final scheduled = habitsForDate(_selectedDate);
+    if (scheduled.isEmpty) {
+      return (completed: 0, total: 0, ratio: 0.0);
+    }
+    final completed = scheduled
+        .where((h) => isHabitCompletedOnSelectedDate(h.id))
+        .length;
+    return (
+      completed: completed,
+      total: scheduled.length,
+      ratio: (completed / scheduled.length).clamp(0.0, 1.0),
+    );
+  }
+
   // ─────────────────────────── HABITS CRUD ───────────────────────────
 
   Future<void> _loadHabits() async {
     _habits = await _repository.readAllHabits();
   }
 
+  Future<void> _clearOtherFocusFlags(int? keepHabitId) async {
+    for (final existing in _habits) {
+      if (existing.isCurrentFocus && existing.id != keepHabitId) {
+        existing.isCurrentFocus = false;
+        await _repository.updateHabit(existing);
+      }
+    }
+  }
+
   Future<void> addHabit(Habit habit) async {
+    if (habit.isCurrentFocus) {
+      await _clearOtherFocusFlags(null);
+    }
     await _repository.createHabit(habit);
     await _loadHabits();
     notifyListeners();
   }
 
   Future<void> updateHabit(Habit habit) async {
+    if (habit.isCurrentFocus) {
+      await _clearOtherFocusFlags(habit.id);
+    }
     await _repository.updateHabit(habit);
+    await _loadHabits();
+    notifyListeners();
+  }
+
+  Future<void> toggleArchiveHabit(Habit habit) async {
+    final updated = habit.copyWith(
+      isArchived: !habit.isArchived,
+      isCurrentFocus: habit.isArchived ? habit.isCurrentFocus : false,
+    );
+    await _repository.updateHabit(updated);
     await _loadHabits();
     notifyListeners();
   }
@@ -151,8 +221,6 @@ class HabitProvider with ChangeNotifier {
 
   // ─────────────────────────── DYNAMIC STATS ───────────────────────────
 
-  /// Calculate current streak: consecutive days with at least 1 habit completed.
-  /// Counts backwards from today (or yesterday if today has no completions).
   int get currentStreak {
     if (_allCompletedLogs.isEmpty) return 0;
 
@@ -192,13 +260,17 @@ class HabitProvider with ChangeNotifier {
     return streak;
   }
 
+  int get longestStreak => HabitAnalytics.longestStreak(_allCompletedLogs);
+
+  int getHabitStreak(int habitId) =>
+      HabitAnalytics.habitStreak(habitId, _allCompletedLogs);
+
   bool get isStreakActiveToday {
     if (_allCompletedLogs.isEmpty) return false;
     final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
     return _allCompletedLogs.any((log) => log.date == today);
   }
 
-  /// Completion rate = total completed logs / (total habits × total tracked days).
   double get completionRate {
     if (_allCompletedLogs.isEmpty || _habits.isEmpty) return 0.0;
 
@@ -226,7 +298,6 @@ class HabitProvider with ChangeNotifier {
 
   int get totalHabitsFinished => _allCompletedLogs.length;
 
-  /// Count of completed logs belonging to Morning habits.
   int get completedMorningHabitsCount {
     final morningIds = _habits
         .where((h) => h.timeOfDay.toLowerCase() == 'morning')
@@ -247,7 +318,6 @@ class HabitProvider with ChangeNotifier {
     return completedDays;
   }
 
-  /// Refresh all data from the repository (used after offline JSON restore).
   Future<void> refreshAll() async {
     await _loadHabits();
     await _loadLogsForSelectedDate();
