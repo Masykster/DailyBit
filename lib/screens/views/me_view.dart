@@ -629,7 +629,7 @@ class _MeViewState extends State<MeView> {
             const SizedBox(height: 28),
 
             Text(
-              'DailyBit v1.1 (Offline-First)',
+              'DailyBit v1.3.0 (Offline-First)',
               style: GoogleFonts.nunito(fontSize: 12, color: cs.onSurfaceVariant),
             ),
             const SizedBox(height: 4),
