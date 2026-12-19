@@ -28,10 +28,10 @@ class _HomePageState extends State<HomePage> {
   static const _inactiveColor = Color(0xFFBDBDBD);
 
   List<Widget> _buildScreens() => const [
-        HomeView(),
-        DiaryView(),
-        HistoryView(),
-        MeView(),
+        SafeArea(bottom: false, child: HomeView()),
+        SafeArea(bottom: false, child: DiaryView()),
+        SafeArea(bottom: false, child: HistoryView()),
+        SafeArea(bottom: false, child: MeView()),
       ];
 
   List<PersistentBottomNavBarItem> _navItems() => [

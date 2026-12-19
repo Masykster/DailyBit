@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:path_provider/path_provider.dart';
@@ -29,8 +30,21 @@ TextTheme _fredokaOverrides(TextTheme base, Color headingColor) {
   );
 }
 
+const SystemUiOverlayStyle _dailybitOverlayStyle = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.dark,
+  statusBarBrightness: Brightness.light,
+  systemNavigationBarColor: Colors.transparent,
+  systemNavigationBarIconBrightness: Brightness.dark,
+  systemStatusBarContrastEnforced: false,
+  systemNavigationBarContrastEnforced: false,
+);
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(_dailybitOverlayStyle);
 
   // Initialize local Isar database & profile store
   String appDir = '';
@@ -117,19 +131,22 @@ class DailybitApp extends StatelessWidget {
       ),
     );
 
-    return MaterialApp(
-      title: 'DailyBit',
-      debugShowCheckedModeBanner: false,
-      theme: lightTheme,
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      supportedLocales: const [
-        Locale('en'),
-      ],
-      home: const SplashScreen(),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: _dailybitOverlayStyle,
+      child: MaterialApp(
+        title: 'DailyBit',
+        debugShowCheckedModeBanner: false,
+        theme: lightTheme,
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        supportedLocales: const [
+          Locale('en'),
+        ],
+        home: const SplashScreen(),
+      ),
     );
   }
 }

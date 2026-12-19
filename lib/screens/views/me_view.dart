@@ -333,10 +333,9 @@ class _MeViewState extends State<MeView> {
 
     return Container(
       color: Theme.of(context).scaffoldBackgroundColor,
-      child: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-          child: Column(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
+        child: Column(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Align(
@@ -500,7 +499,6 @@ class _MeViewState extends State<MeView> {
               ),
               const SizedBox(height: 16),
             ].animate(interval: 50.ms).fade(duration: 400.ms).slideY(begin: 0.1, curve: Curves.easeOutQuad),
-          ),
         ),
       ),
     );
