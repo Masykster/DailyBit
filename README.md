@@ -26,7 +26,7 @@ A 100% **offline-first** habit tracker & daily mood diary built with Flutter, in
 | Notifications | `flutter_local_notifications` + `timezone` |
 | CI/CD | GitHub Actions (zero-secret analyze, test, and Android APK build) |
 
-A gamified habit tracker & daily diary app built with Flutter, inspired by Duolingo's bouncy and playful UI. Build better habits, journal your thoughts, and track your personal growth — one day at a time.
+## Getting Started
 
 ```bash
 flutter pub get
